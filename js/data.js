@@ -1,0 +1,109 @@
+// Vehicle presets and the network tariff table.
+
+export const VEHICLES = {
+  rav4phev2026: {
+    name: 'Toyota RAV4 PHEV (2026)',
+    phev: true,
+    plugs: ['type2', 'ccs2'],
+    acMaxKw: 11,
+    acSinglePhaseKw: 7.4,
+    dcMaxKw: 50,
+    dcAvgKw: 30, // Toyota: 10 to 80% in about 30 min
+    usableKwh: 20, // 22.7 kWh gross. Usable is an assumption
+    evKwhPer100: 18, // assumption, check the trip computer
+    petrolLPer100: 4.8, // NRMA launch test, battery depleted
+    effAc: 0.88,
+    effDc: 0.93,
+  },
+  custom: {
+    name: 'Custom vehicle',
+    phev: false,
+    plugs: ['type2', 'ccs2'],
+    acMaxKw: 11, acSinglePhaseKw: 7.4, dcMaxKw: 150, dcAvgKw: 90,
+    usableKwh: 60, evKwhPer100: 17, petrolLPer100: 7, effAc: 0.88, effDc: 0.93,
+  },
+};
+
+// Network tariffs. Prices in dollars. Matched against the Open Charge Map operator name.
+// confidence: 'official' = operator or government page, 'indicative' = secondary sources.
+// Indicative rates are a starting point: tap "Update price" in the app to override with
+// what the operator's own app shows.
+export const CHECKED = 'Dec 2026';
+
+export const TARIFFS = [
+  {
+    id: 'qesh', name: 'QLD Electric Super Highway (Yurika)',
+    match: /yurika|super ?highway|qesh|energy queensland|queensland (government|department)/i,
+    confidence: 'official', checked: 'Jun 2024 rate',
+    source: 'https://www.qld.gov.au/transport/projects/electricvehicles/electric-vehicle-snapshot/electric-vehicle-snapshot-june-2025',
+    ac: { perKwh: 0.30 },
+    dc: [{ maxKw: 9999, perKwh: 0.55 }],
+  },
+  {
+    id: 'evie', name: 'Evie Networks',
+    match: /evie/i,
+    confidence: 'indicative',
+    source: 'https://evselect.com.au/articles/public-ev-charging-cost-australia-2026',
+    dc: [{ maxKw: 75, perKwh: 0.58 }, { maxKw: 9999, perKwh: 0.73 }],
+  },
+  {
+    id: 'tesla', name: 'Tesla Supercharger',
+    match: /tesla/i,
+    confidence: 'indicative', membership: 'tesla',
+    source: 'https://evibe.au/guide-ev-charging-cost-australia',
+    dc: [{ maxKw: 9999, perKwh: 0.61, memberPerKwh: 0.44 }],
+  },
+  {
+    id: 'nrma', name: 'NRMA',
+    match: /nrma/i,
+    confidence: 'indicative',
+    source: 'https://evselect.com.au/articles/public-ev-charging-cost-australia-2026',
+    dc: [{ maxKw: 9999, perKwh: 0.69 }],
+  },
+  {
+    id: 'ampol', name: 'Ampol AmpCharge',
+    match: /ampol|ampcharge/i,
+    confidence: 'indicative',
+    source: 'https://solarcalculatorhq.com/en-au/calculators/ev-charging-cost-calculator/',
+    dc: [{ maxKw: 9999, perKwh: 0.72 }],
+  },
+  {
+    id: 'jolt', name: 'JOLT',
+    match: /jolt/i,
+    confidence: 'indicative',
+    source: 'https://evibe.au/guide-ev-charging-cost-australia',
+    note: 'First 7 kWh free each day. Rate after that varies by site.',
+    dc: [{ maxKw: 9999, perKwh: null, freeKwh: 7 }],
+  },
+  {
+    id: 'chargefox', name: 'Chargefox',
+    match: /chargefox/i,
+    confidence: 'indicative', membership: 'chargefox',
+    source: 'https://www.gridly.com.au/blog/ev-charging-networks-australia/',
+    dc: [{ maxKw: 9999, perKwh: 0.59, memberDiscount: 0.15 }],
+  },
+];
+
+const pickBand = (bands, kw) => bands.find((b) => (kw || 50) <= b.maxKw) || bands[bands.length - 1];
+
+// Returns { tariff, confidence, label, source, checked, note } or null.
+export function networkTariff(operator, current, ratedKw, memberships) {
+  const t = TARIFFS.find((x) => x.match.test(operator || ''));
+  if (!t) return null;
+  let rate = current === 'AC' ? t.ac : t.dc && pickBand(t.dc, ratedKw);
+  if (!rate) return null;
+  rate = { ...rate };
+  let member = false;
+  if (t.membership && memberships && memberships[t.membership]) {
+    if (rate.memberPerKwh != null) { rate.perKwh = rate.memberPerKwh; member = true; }
+    if (rate.memberDiscount && rate.perKwh != null) { rate.perKwh *= 1 - rate.memberDiscount; member = true; }
+  }
+  return {
+    tariff: rate,
+    confidence: t.confidence,
+    label: t.name + (member ? ' (member rate)' : ''),
+    source: t.source,
+    checked: t.checked || CHECKED,
+    note: t.note,
+  };
+}

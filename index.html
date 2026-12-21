@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChargeWise</title>
+<meta name="description" content="Find public EV chargers ranked by what a session costs your car, with break-even against petrol for plug-in hybrids.">
+<meta name="theme-color" content="#0b1f4b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700&family=Red+Hat+Text:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap bar">
+    <div><h1>ChargeWise</h1><p id="vehName" class="veh"></p></div>
+    <button id="openSettings" class="btn ghost" type="button">Settings</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card fuel" aria-labelledby="fuelH">
+    <h2 id="fuelH">Petrol you’d burn instead</h2>
+    <div class="grades">
+      <div class="g"><label><input type="radio" name="grade" id="gE10" value="E10"><span>E10</span></label><input id="pE10" class="pp" type="number" step="0.001" min="0" inputmode="decimal" aria-label="E10 price per litre"></div>
+      <div class="g"><label><input type="radio" name="grade" id="g91" value="91"><span>91</span></label><input id="p91" class="pp" type="number" step="0.001" min="0" inputmode="decimal" aria-label="91 price per litre"></div>
+      <div class="g"><label><input type="radio" name="grade" id="g95" value="95"><span>95</span></label><input id="p95" class="pp" type="number" step="0.001" min="0" inputmode="decimal" aria-label="95 price per litre"></div>
+      <div class="g"><label><input type="radio" name="grade" id="g98" value="98"><span>98</span></label><input id="p98" class="pp" type="number" step="0.001" min="0" inputmode="decimal" aria-label="98 price per litre"></div>
+    </div>
+    <p class="hint"><span id="fuelDate"></span> Tap a grade to make it yours. Prices in $/L.</p>
+    <p id="be" class="be"></p>
+    <details><summary>Break-even for every grade</summary><table id="beAll" class="beall"></table></details>
+  </section>
+
+  <section class="card plan" aria-label="Session plan">
+    <label>Battery now %<input id="from" type="number" min="0" max="100" inputmode="numeric"></label>
+    <label>Charge to %<input id="to" type="number" min="0" max="100" inputmode="numeric"></label>
+    <label>Time parked<select id="stay">
+      <option value="0">Until it reaches target</option><option value="30">30 min</option><option value="60">1 hour</option>
+      <option value="120">2 hours</option><option value="240">4 hours</option><option value="600">Overnight (10 h)</option>
+    </select></label>
+  </section>
+
+  <form id="searchForm" class="search" role="search">
+    <input id="place" type="search" placeholder="Suburb or address, e.g. South Brisbane" autocomplete="off" aria-label="Suburb or address">
+    <button class="btn primary" type="submit">Search</button>
+    <button id="near" class="btn" type="button">Near me</button>
+    <select id="radius" aria-label="Search radius">
+      <option value="2">2 km</option><option value="5">5 km</option><option value="10">10 km</option>
+      <option value="20">20 km</option><option value="50">50 km</option>
+    </select>
+  </form>
+
+  <details class="card filters">
+    <summary>Filters</summary>
+    <fieldset><legend>Plug</legend>
+      <label class="chip"><input type="checkbox" name="plug" value="type2">Type 2 (AC)</label>
+      <label class="chip"><input type="checkbox" name="plug" value="ccs2">CCS2 (DC)</label>
+      <label class="chip"><input type="checkbox" name="plug" value="chademo">CHAdeMO</label>
+    </fieldset>
+    <fieldset><legend>Current</legend>
+      <label class="chip"><input type="radio" name="current" value="both">AC and DC</label>
+      <label class="chip"><input type="radio" name="current" value="AC">AC only</label>
+      <label class="chip"><input type="radio" name="current" value="DC">DC only</label>
+    </fieldset>
+    <fieldset><legend>Charger speed (rated)</legend>
+      <label class="chip"><input type="checkbox" name="band" value="ac">AC</label>
+      <label class="chip"><input type="checkbox" name="band" value="dc50">DC up to 50 kW</label>
+      <label class="chip"><input type="checkbox" name="band" value="fast">Fast 50–149 kW</label>
+      <label class="chip"><input type="checkbox" name="band" value="ultra">Ultra 150 kW+</label>
+    </fieldset>
+    <fieldset><legend>Price</legend>
+      <label class="inline">Max c/kWh <input id="fMax" type="number" min="0" step="1" inputmode="numeric" placeholder="any"></label>
+      <label class="chip"><input type="checkbox" id="fCheaper">Only cheaper than my petrol</label>
+      <label class="chip"><input type="checkbox" id="fUnknown">Hide unknown prices</label>
+    </fieldset>
+    <fieldset><legend>Other</legend>
+      <label class="inline">Operator <select id="fOperator"></select></label>
+      <label class="chip"><input type="checkbox" id="fDown">Hide chargers reported down</label>
+      <label class="chip"><input type="checkbox" id="fRestricted">Hide restricted sites</label>
+      <label class="chip"><input type="checkbox" id="fBattery">Battery-friendly (prefer AC)</label>
+    </fieldset>
+    <button id="fReset" class="btn ghost" type="button">Reset filters</button>
+  </details>
+
+  <div class="toolbar">
+    <div class="tabs" role="group" aria-label="View">
+      <button type="button" data-view="list">List</button>
+      <button type="button" data-view="split">AC vs DC</button>
+      <button type="button" data-view="map">Map</button>
+    </div>
+    <select id="sort" aria-label="Sort by"></select>
+  </div>
+  <p id="status" class="status" role="status"></p>
+
+  <div id="list" class="list"></div>
+  <div id="split" class="split" hidden>
+    <section><h2>AC</h2><div id="colAC" class="list"></div></section>
+    <section><h2>DC</h2><div id="colDC" class="list"></div></section>
+  </div>
+  <div id="map" class="map" hidden></div>
+</main>
+
+<footer class="wrap foot">
+  <p>Charger data © <a href="https://openchargemap.org" target="_blank" rel="noopener">Open Charge Map</a> contributors. Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>. Network prices are indicative unless marked official or verified by you. Check the operator’s app before plugging in.</p>
+</footer>
+
+<dialog id="detail"><button class="close btn ghost" type="button" aria-label="Close">Close</button><div id="dBody"></div></dialog>
+
+<dialog id="settings">
+  <button class="close btn ghost" type="button" aria-label="Close">Close</button>
+  <h2>Settings</h2>
+  <form id="settingsForm" class="sform">
+    <label class="wide">Open Charge Map API key <input id="sKey" type="text" autocomplete="off" spellcheck="false" placeholder="Free from openchargemap.org"></label>
+    <p class="hint wide">Sign up at openchargemap.org, then My Profile → My Apps → Register an application. Stored on this device only.</p>
+    <label class="wide">Vehicle <select id="sVehicle"><option value="rav4phev2026">Toyota RAV4 PHEV (2026)</option><option value="custom">Custom vehicle</option></select></label>
+    <label>Usable battery kWh<input id="v_usableKwh" type="number" step="0.1" inputmode="decimal"></label>
+    <label>AC max kW<input id="v_acMaxKw" type="number" step="0.1" inputmode="decimal"></label>
+    <label>DC peak kW<input id="v_dcMaxKw" type="number" step="1" inputmode="decimal"></label>
+    <label>DC average kW (10–80%)<input id="v_dcAvgKw" type="number" step="1" inputmode="decimal"></label>
+    <label>EV use kWh/100km<input id="v_evKwhPer100" type="number" step="0.1" inputmode="decimal"></label>
+    <label>Hybrid use L/100km<input id="v_petrolLPer100" type="number" step="0.1" inputmode="decimal"></label>
+    <label>AC charging efficiency<input id="v_effAc" type="number" step="0.01" min="0.5" max="1" inputmode="decimal"></label>
+    <label>DC charging efficiency<input id="v_effDc" type="number" step="0.01" min="0.5" max="1" inputmode="decimal"></label>
+    <fieldset class="wide"><legend>Memberships you hold</legend>
+      <label class="chip"><input type="checkbox" id="sTesla">Tesla Supercharging membership</label>
+      <label class="chip"><input type="checkbox" id="sFox">Chargefox subscription</label>
+    </fieldset>
+    <label class="wide">Your time is worth $/hour (for the Best value sort)<input id="sVot" type="number" step="1" min="0" inputmode="numeric"></label>
+    <button class="btn primary wide" type="submit">Save</button>
+  </form>
+</dialog>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

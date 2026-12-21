@@ -1,0 +1,114 @@
+// Browser test with mocked Open Charge Map and geocoder. Run: node test/e2e.mjs
+// Needs: python3 (static server) and Playwright (pre-installed in the dev container).
+import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+import { readFileSync, mkdirSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const fixture = readFileSync(path.join(root, 'test/fixture-ocm.json'), 'utf8');
+const shots = process.env.SHOTS || path.join(root, 'test/shots');
+const leafletDir = process.env.LEAFLET_DIR; // optional local copy of leaflet/dist when unpkg is unreachable
+mkdirSync(shots, { recursive: true });
+
+const server = spawn('python3', ['-m', 'http.server', '8765', '--bind', '127.0.0.1'], { cwd: root, stdio: 'ignore' });
+await new Promise((r) => setTimeout(r, 800));
+
+let failed = 0;
+const check = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!cond) failed++; };
+
+const browser = await chromium.launch();
+async function run(viewport, name) {
+  const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.route('https://api.openchargemap.io/**', (r) => r.fulfill({ contentType: 'application/json', body: fixture }));
+  await page.route('https://nominatim.openstreetmap.org/**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify([{ lat: '-27.48', lon: '153.02', display_name: 'South Brisbane, Brisbane City, QLD' }]) }));
+  await page.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ status: 204, body: '' }));
+  await page.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ contentType: 'text/css', body: '' }));
+  if (leafletDir && existsSync(leafletDir)) {
+    await page.route('https://unpkg.com/leaflet@1.9.4/dist/**', (r) => r.fulfill({ path: path.join(leafletDir, path.basename(new URL(r.request().url()).pathname)) }));
+  }
+  await page.goto('http://127.0.0.1:8765/');
+  await page.fill('#place', 'South Brisbane');
+  await page.click('#searchForm button[type=submit]');
+  await page.waitForSelector('.row');
+
+  const names = await page.$$eval('#list .row h3', (h) => h.map((x) => x.textContent));
+  check(!names.includes('TEST Private garage'), `${name}: restricted site hidden`);
+  check(!names.includes('TEST CHAdeMO only'), `${name}: CHAdeMO-only site hidden (car can't use it)`);
+  check(names[0] === 'TEST Free shopping centre', `${name}: free charger ranks first on saving (got ${names[0]})`);
+  check(names[names.length - 1] === 'TEST No price', `${name}: unknown price ranks last`);
+
+  const be = await page.textContent('#be');
+  check(/95/.test(be) && /47c/.test(be) && /50c/.test(be), `${name}: break-even for 95 shows 47c AC / 50c DC (${be.trim()})`);
+  await page.fill('#p95', '2.40');
+  const be2 = await page.textContent('#be');
+  check(/56c/.test(be2) && /60c/.test(be2), `${name}: editing the 95 price recalculates (${be2.trim()})`);
+  await page.click('label:has(#g98)');
+  const be3 = await page.textContent('#be');
+  check(/98/.test(be3), `${name}: switching grade to 98 updates the strip`);
+  await page.click('label:has(#g95)');
+  await page.fill('#p95', '2.00');
+
+  const ultra = await page.textContent('.row[data-id="1"] .pw');
+  check(/350 kW → 30 kW for you/.test(ultra), `${name}: 350 kW shown as 30 kW for the RAV4`);
+  const perMin = await page.textContent('.row[data-id="4"] .price b');
+  check(+perMin > 60, `${name}: per-minute site shows effective ${perMin}c/kWh, above its 30c headline`);
+
+  // filter AC only
+  await page.click('.filters summary');
+  await page.click('label.chip:has(input[name=current][value=AC])');
+  const acNames = await page.$$eval('#list .row h3', (h) => h.map((x) => x.textContent));
+  check(!acNames.includes('TEST Ultra hub') && acNames.includes('TEST Highway site'), `${name}: AC-only filter works`);
+  await page.click('label.chip:has(input[name=current][value=both])');
+  await page.click('label.chip:has(#fCheaper)');
+  const cheap = await page.$$eval('#list .row .price', (p) => p.every((x) => x.classList.contains('good')));
+  check(cheap, `${name}: cheaper-than-petrol filter leaves only green rows`);
+  await page.click('label.chip:has(#fCheaper)');
+  await page.click('.filters summary');
+  await page.screenshot({ path: `${shots}/${name}-list.png`, fullPage: true });
+
+  // split
+  await page.click('.tabs button[data-view=split]');
+  const acCol = await page.$$eval('#colAC .row', (r) => r.length);
+  const dcCol = await page.$$eval('#colDC .row', (r) => r.length);
+  check(acCol >= 2 && dcCol >= 2, `${name}: AC vs DC columns filled (${acCol} AC, ${dcCol} DC)`);
+  await page.screenshot({ path: `${shots}/${name}-split.png`, fullPage: true });
+
+  // map
+  await page.click('.tabs button[data-view=map]');
+  await page.waitForTimeout(400);
+  const markers = await page.$$eval('#map path.leaflet-interactive', (p) => p.length).catch(() => 0);
+  check(markers >= 5, `${name}: map draws markers (${markers})`);
+  await page.click('.tabs button[data-view=list]');
+
+  // detail + override
+  await page.click('.row[data-id="5"]');
+  await page.waitForSelector('#detail[open]');
+  await page.selectOption('#ovCur', 'AC');
+  await page.fill('#ovKwh', '35');
+  await page.click('#ovForm button[type=submit]');
+  await page.screenshot({ path: `${shots}/${name}-detail.png` });
+  await page.click('#detail .close');
+  const p5 = await page.textContent('.row[data-id="5"] .price b');
+  check(p5 === '35', `${name}: user price override applied (${p5}c)`);
+  const tag = await page.textContent('.row[data-id="5"] .tags');
+  check(!/unknown/i.test(tag), `${name}: unknown tag cleared after override`);
+
+  check(errors.length === 0, `${name}: no page errors ${errors.join(' | ')}`);
+  await ctx.close();
+}
+
+try {
+  await run({ width: 390, height: 844 }, 'phone');
+  await run({ width: 1200, height: 900 }, 'desktop');
+} finally {
+  await browser.close();
+  server.kill();
+}
+console.log(failed ? `${failed} check(s) failed` : 'All browser checks passed');
+process.exit(failed ? 1 : 0);
