@@ -150,3 +150,43 @@ export function sortRows(rows, sortKey) {
     return x - y || (a.distanceKm || 0) - (b.distanceKm || 0);
   });
 }
+
+export function haversineKm(lat1, lng1, lat2, lng2) {
+  const r = Math.PI / 180, dLat = (lat2 - lat1) * r, dLng = (lng2 - lng1) * r;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(dLng / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(a));
+}
+
+// Car brands whose dealers or destination programs run brand-only chargers.
+// Each entry: [brand name, pattern tested against operator, site title, usage type and comments].
+export const CAR_BRANDS = [
+  ['Tesla', /\btesla\b/i], ['Porsche', /\bporsche\b/i], ['Mercedes-Benz', /\bmercedes\b/i],
+  ['BMW', /\bbmw\b/i], ['Audi', /\baudi\b/i], ['Hyundai', /\bhyundai\b/i], ['Kia', /\bkia\b/i],
+  ['Polestar', /\bpolestar\b/i], ['Volvo', /\bvolvo\b/i], ['BYD', /\bbyd\b/i], ['Jaguar', /\bjaguar\b/i],
+  ['Land Rover', /\bland ?rover\b/i], ['Lexus', /\blexus\b/i], ['Toyota', /\btoyota\b/i], ['Nissan', /\bnissan\b/i],
+  ['Ford', /\bford (dealer|motor|service|showroom)|\b\w+ ford\b(?! st| rd| ave)/i], ['Genesis', /\bgenesis (motor|studio|dealer)/i],
+  ['Cupra', /\bcupra\b/i], ['Volkswagen', /\bvolkswagen\b|\bvw\b/i], ['MINI', /\bMINI\b/], ['Renault', /\brenault\b/i],
+  ['MG', /\bMG (motor|dealer|cars)\b/i], ['Zeekr', /\bzeekr\b/i], ['Xpeng', /\bxpeng\b/i], ['GWM', /\bgwm\b/i],
+  ['Mitsubishi', /\bmitsubishi\b/i], ['Mazda', /\bmazda\b/i], ['Subaru', /\bsubaru\b/i], ['Lotus', /\blotus (cars|dealer)/i],
+];
+export const BRAND_NAMES = CAR_BRANDS.map(([b]) => b);
+
+// Works out whether a site is tied to a car brand, and whether that locks out this driver.
+// Returns { brand, locked, note } or null when the site has no brand tie.
+export function brandInfo(site, ownedBrands = []) {
+  const text = [site.operator, site.name, site.usageType, site.comments].filter(Boolean).join(' · ');
+  const hit = CAR_BRANDS.find(([, re]) => re.test(text));
+  if (!hit) return null;
+  const brand = hit[0];
+  const owned = ownedBrands.includes(brand);
+  if (brand === 'Tesla') {
+    const hasCcs = site.connectors.some((c) => c.type === 'ccs2');
+    const onlyText = /tesla (only|owners|vehicles only|drivers only)|for tesla|destination/i.test(text);
+    const supercharger = /supercharger/i.test(text) || (hasCcs && site.connectors.some((c) => c.current === 'DC'));
+    if (supercharger && hasCcs && !onlyText) {
+      return { brand, locked: false, note: 'Tesla Supercharger open to all EVs. Pay through the Tesla app.' };
+    }
+    return { brand, locked: !owned, note: 'Tesla-only charger' };
+  }
+  return { brand, locked: !owned, note: `${brand} dealer or brand charger` };
+}

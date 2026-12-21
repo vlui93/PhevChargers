@@ -102,3 +102,10 @@ dialog h3{font-size:17px;margin:18px 0 6px}
   .row{grid-template-columns:56px 1fr}.row .side{grid-column:2;text-align:left;flex-direction:row;flex-wrap:wrap;gap:10px;align-items:baseline}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.layers{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.key{font-size:13px;color:var(--mute);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.k{display:inline-block;width:12px;height:12px;border-radius:50%;margin-left:6px}
+.k.good{background:#12804a}.k.bad{background:#c62828}.k.unk{background:#8a8f98}.k.fuelk{background:#0b1f4b;border:3px solid #f2b84b}
+.price.fuel{background:light-dark(#e8ecf7,#1a2752);color:var(--ink)}.price.fuel b{font-size:20px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+#fuelView>.chip{display:inline-flex;margin-bottom:4px}

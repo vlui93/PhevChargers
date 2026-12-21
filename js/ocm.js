@@ -60,6 +60,7 @@ export function normalise(p) {
     operatorUrl: p.OperatorInfo && p.OperatorInfo.WebsiteURL,
     usageCost: p.UsageCost || '',
     usageType: (p.UsageType && p.UsageType.Title) || '',
+    comments: [p.GeneralComments, a.AccessComments].filter(Boolean).join(' '),
     restricted: p.UsageType ? /restricted|notice required/i.test(p.UsageType.Title || '') : false,
     operational: status ? status.IsOperational !== false : true,
     statusTitle: status ? status.Title : 'Unknown',

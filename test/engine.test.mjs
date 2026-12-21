@@ -86,3 +86,26 @@ test('network tariffs: band by rated power, memberships', () => {
   assert.equal(speedBand('DC', 350), 'ultra');
   assert.equal(speedBand('DC', 75), 'fast');
 });
+
+test('brand-only chargers', async () => {
+  const { brandInfo } = await import('../js/engine.js');
+  const ccs = [{ type: 'ccs2', current: 'DC', kw: 250 }];
+  const t2 = [{ type: 'type2', current: 'AC', kw: 11 }];
+  const site = (o) => ({ operator: '', name: '', usageType: 'Public', comments: '', connectors: t2, ...o });
+  const open = brandInfo(site({ operator: 'Tesla Motors (Worldwide)', name: 'Tesla Supercharger Brisbane', connectors: ccs }), ['Toyota']);
+  assert.equal(open.locked, false);
+  const dest = brandInfo(site({ operator: 'Tesla (Destination)', name: 'Hotel X' }), ['Toyota']);
+  assert.equal(dest.locked, true);
+  assert.equal(brandInfo(site({ operator: 'Tesla (Destination)' }), ['Tesla']).locked, false);
+  assert.equal(brandInfo(site({ name: 'Brisbane Porsche Centre' }), ['Toyota']).locked, true);
+  assert.equal(brandInfo(site({ name: 'Brisbane Toyota' }), ['Toyota']).locked, false);
+  assert.equal(brandInfo(site({ name: 'Stafford Shopping Centre', operator: 'Evie Networks' }), ['Toyota']), null);
+  assert.equal(brandInfo(site({ name: 'Ford St car park' }), ['Toyota']), null);
+  assert.equal(brandInfo(site({ name: 'Mini Mart Toowong' }), ['Toyota']), null);
+});
+
+test('haversine', async () => {
+  const { haversineKm } = await import('../js/engine.js');
+  const d = haversineKm(-27.4698, 153.0251, -33.8688, 151.2093); // Brisbane to Sydney
+  assert.ok(d > 720 && d < 740, `got ${d}`);
+});

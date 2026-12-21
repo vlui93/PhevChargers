@@ -9,6 +9,10 @@ Finds public EV chargers near you and ranks them by what a session costs your ca
 3. Type today's pump prices and tap your grade (95 by default).
 4. Search a suburb or tap Near me.
 
+Fuel tab and map: nearby fuel stations from OpenStreetMap, nearest first. Live fuel prices aren't connected yet, so tap a station to save its board price. "Save and use as my fuel prices" copies it to the fuel strip and the break-even updates.
+
+Brand filter: Settings lists the car brands you own (Toyota by default). Dealer chargers and Tesla-only destination chargers for other brands are hidden while "Hide chargers for brands I don't own" is on. Tesla Superchargers that list a CCS2 plug stay, tagged "Tesla app".
+
 Prices come from four places, in this order: your own entry for that site, official network rates, the price listed on Open Charge Map, then indicative network rates. Each row says which one it used. Check the operator's app before plugging in, and tap "Update price" to save what it shows.
 
 ## How costs are worked out

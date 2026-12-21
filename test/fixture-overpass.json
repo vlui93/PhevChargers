@@ -1,0 +1,55 @@
+{
+ "elements": [
+  {
+   "type": "node",
+   "id": 101,
+   "lat": -27.474,
+   "lon": 153.019,
+   "tags": {
+    "amenity": "fuel",
+    "name": "TEST Servo One",
+    "brand": "Ampol",
+    "fuel:octane_91": "yes",
+    "fuel:octane_95": "yes",
+    "fuel:octane_98": "yes",
+    "addr:street": "Test St",
+    "addr:suburb": "South Brisbane"
+   }
+  },
+  {
+   "type": "way",
+   "id": 202,
+   "center": {
+    "lat": -27.49,
+    "lon": 153.03
+   },
+   "tags": {
+    "amenity": "fuel",
+    "name": "TEST Servo Two",
+    "brand": "BP",
+    "fuel:octane_95": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 303,
+   "lat": -27.46,
+   "lon": 153.0,
+   "tags": {
+    "amenity": "fuel",
+    "brand": "Shell"
+   }
+  },
+  {
+   "type": "node",
+   "id": 404,
+   "lat": -27.47,
+   "lon": 153.01,
+   "tags": {
+    "amenity": "fuel",
+    "name": "TEST Private depot",
+    "access": "private"
+   }
+  }
+ ]
+}

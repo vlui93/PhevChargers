@@ -1,8 +1,9 @@
 import {
-  GRADES, PLUG_NAMES, BAND_NAMES, SORTS, speedBand, evaluate, breakEven, parseUsageCost, sortRows,
+  GRADES, PLUG_NAMES, BAND_NAMES, SORTS, BRAND_NAMES, speedBand, evaluate, breakEven, parseUsageCost, sortRows, brandInfo,
 } from './engine.js';
 import { VEHICLES, networkTariff } from './data.js';
 import { fetchChargers, geocode } from './ocm.js';
+import { fetchFuelStations } from './fuel.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -12,7 +13,7 @@ const money = (d) => (d == null ? '–' : `$${d.toFixed(2)}`);
 const mins = (m) => (m == null ? '–' : m >= 90 ? `${Math.floor(m / 60)} h ${Math.round(m % 60)} min` : `${Math.round(m)} min`);
 
 // ---------- persistent state ----------
-const SKEY = 'cw.settings.v1', OKEY = 'cw.overrides.v1';
+const SKEY = 'cw.settings.v1', OKEY = 'cw.overrides.v1', FKEY = 'cw.fuelprices.v1';
 const DEFAULTS = {
   vehicleId: 'rav4phev2026',
   vehicle: { ...VEHICLES.rav4phev2026 },
@@ -24,20 +25,26 @@ const DEFAULTS = {
   filters: {
     plugs: ['type2', 'ccs2'], current: 'both', bands: ['ac', 'dc50', 'fast', 'ultra'],
     maxC: '', cheaperOnly: false, hideUnknown: false, hideDown: true, hideRestricted: true,
-    operator: '', batteryFriendly: false,
+    operator: '', batteryFriendly: false, hideBrandLocked: true,
   },
+  ownedBrands: ['Toyota'],
+  mapLayers: { chargers: true, fuel: true },
+  fuelOnlyMyGrade: false,
   sort: 'saving', view: 'list', radiusKm: 10, lastPlace: '',
 };
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ? v : d; } catch { return d; } };
 const merge = (d, s) => { const o = { ...d }; for (const k in s) o[k] = d[k] && typeof d[k] === 'object' && !Array.isArray(d[k]) ? merge(d[k], s[k]) : s[k]; return o; };
 const S = merge(DEFAULTS, load(SKEY, {}));
 let overrides = load(OKEY, {});
-const save = () => { try { localStorage.setItem(SKEY, JSON.stringify(S)); localStorage.setItem(OKEY, JSON.stringify(overrides)); } catch { /* ignore */ } };
+let fuelOverrides = load(FKEY, {});
+const save = () => { try { localStorage.setItem(SKEY, JSON.stringify(S)); localStorage.setItem(OKEY, JSON.stringify(overrides)); localStorage.setItem(FKEY, JSON.stringify(fuelOverrides)); } catch { /* ignore */ } };
 
 let sites = [];
 let center = null;
 let rows = [];
 let map = null, markerLayer = null;
+let fuelStations = [], fuelStatus = '';
+let hiddenBrand = 0;
 
 // ---------- pricing ----------
 function priceFor(site, conn) {
@@ -86,8 +93,11 @@ function options(site) {
 function buildRows() {
   const f = S.filters;
   rows = [];
+  hiddenBrand = 0;
   for (const site of sites) {
     if (f.hideRestricted && site.restricted) continue;
+    site._brand = brandInfo(site, S.ownedBrands);
+    if (f.hideBrandLocked && site._brand && site._brand.locked) { hiddenBrand++; continue; }
     if (f.hideDown && !site.operational) continue;
     if (f.operator && site.operator !== f.operator) continue;
     const opts = options(site);
@@ -120,6 +130,7 @@ function badges(site, o) {
   if (o.price.confidence !== 'user' && o.price.confidence !== 'official') b.push([cl, ct]);
   if (o.price.tariff && o.price.tariff.perMin) b.push(['Per-minute pricing', 'mid']);
   if (o.idle > 0) b.push([`Idle fee ${money(o.idle)}`, 'bad']);
+  if (site._brand) b.push(site._brand.locked ? [site._brand.note, 'bad'] : site._brand.brand === 'Tesla' ? ['Tesla app', 'mid'] : [`${site._brand.brand} site`, 'mid']);
   if (site.points <= 1) b.push(['Single plug', 'mid']);
   if (o.limitedByStay) b.push(['Won’t reach target in your stay', 'mid']);
   return b.map(([t, k]) => `<span class="tag ${k}">${esc(t)}</span>`).join('');
@@ -165,12 +176,14 @@ function renderResults() {
   if (!sites.length) {
     $('status').textContent = center ? 'No chargers found here.' : 'Search a suburb or tap Near me.';
   } else {
-    $('status').textContent = `${n} site${n === 1 ? '' : 's'} match · ${sites.length} within ${S.radiusKm} km` + (center && center.label ? ` of ${center.label}` : '');
+    $('status').textContent = `${n} site${n === 1 ? '' : 's'} match · ${sites.length} within ${S.radiusKm} km` + (center && center.label ? ` of ${center.label}` : '') +
+      (hiddenBrand ? ` · ${hiddenBrand} brand-only hidden` : '');
   }
   $('list').innerHTML = rows.map((r) => rowHtml(r)).join('') || (sites.length ? '<p class="empty">Nothing matches these filters. Loosen them in Filters.</p>' : '');
   const col = (cur) => sortRows(rows.filter((r) => (cur === 'AC' ? r.bestAC : r.bestDC)).map((r) => ({ ...r, ...(cur === 'AC' ? r.bestAC : r.bestDC) })), S.sort);
   $('colAC').innerHTML = col('AC').map((r) => rowHtml(r, cur(r, 'AC'))).join('') || '<p class="empty">No AC options</p>';
   $('colDC').innerHTML = col('DC').map((r) => rowHtml(r, cur(r, 'DC'))).join('') || '<p class="empty">No DC options</p>';
+  renderFuelList();
   if (S.view === 'map') drawMap();
   renderOperators();
 }
@@ -196,15 +209,101 @@ function drawMap() {
   markerLayer.clearLayers();
   const pts = [];
   if (center) { L.circleMarker([center.lat, center.lng], { radius: 6, color: '#1d2bd8', fillOpacity: 1 }).addTo(markerLayer).bindTooltip('You / search point'); pts.push([center.lat, center.lng]); }
-  for (const r of rows) {
+  if (S.mapLayers.chargers) for (const r of rows) {
     const o = r.best;
     const col = o.cheaperThanPetrol == null ? '#8a8f98' : o.cheaperThanPetrol ? '#12804a' : '#c62828';
     const m = L.circleMarker([r.site.lat, r.site.lng], { radius: 9, color: '#fff', weight: 2, fillColor: col, fillOpacity: 0.95 }).addTo(markerLayer);
-    m.bindTooltip(`${r.site.name}: ${o.cPerKwh == null ? '?' : Math.round(o.cPerKwh) + 'c'}`);
+    m.bindTooltip(`${r.site.name}: ${o.cPerKwh == null ? '?' : Math.round(o.cPerKwh) + 'c/kWh'}`);
     m.on('click', () => openDetail(r.site.id));
     pts.push([r.site.lat, r.site.lng]);
   }
+  if (S.mapLayers.fuel) for (const f of visibleFuel()) {
+    const px = stationPrice(f);
+    const m = L.circleMarker([f.lat, f.lng], { radius: 7, color: '#f2b84b', weight: 3, fillColor: '#0b1f4b', fillOpacity: 1, className: 'fuelpin' }).addTo(markerLayer);
+    m.bindTooltip(`${f.name}${px ? ` · ${S.fuel.grade} $${px.toFixed(2)}` : ''}`);
+    m.on('click', () => openFuelDetail(f.id));
+    pts.push([f.lat, f.lng]);
+  }
   setTimeout(() => { map.invalidateSize(); if (pts.length) map.fitBounds(pts, { padding: [24, 24], maxZoom: 15 }); }, 50);
+}
+
+// ---------- fuel stations ----------
+const stationPrice = (f, g = S.fuel.grade) => (fuelOverrides[f.id] && fuelOverrides[f.id].prices[g]) || null;
+function visibleFuel() {
+  const g = S.fuel.grade;
+  return fuelStations
+    .filter((f) => !S.fuelOnlyMyGrade || f.grades[g] !== false)
+    .filter((f) => !S.fuelOnlyMyGrade || f.grades[g] === true || stationPrice(f))
+    .sort((a, b) => a.distanceKm - b.distanceKm);
+}
+function gradesText(f) {
+  const yes = GRADES.filter((g) => f.grades[g] === true);
+  return yes.length ? 'Sells ' + yes.join(', ') : 'Grades not listed';
+}
+function fuelRowHtml(f) {
+  const g = S.fuel.grade, px = stationPrice(f), mine = S.fuel.prices[g];
+  let cmp = '';
+  if (px && mine) {
+    const d = Math.round((px - mine) * 100);
+    cmp = d === 0 ? `<span class="vs">Same as your ${esc(g)} price</span>` : d < 0 ? `<span class="vs good">${-d}c/L below your ${esc(g)} price</span>` : `<span class="vs bad">${d}c/L above your ${esc(g)} price</span>`;
+  }
+  const be = px ? `Charging beats this below ${c(breakEven(px, S.vehicle, 'AC'))} AC / ${c(breakEven(px, S.vehicle, 'DC'))} DC` : '';
+  return `<article class="row fuelrow" data-fuel="${esc(f.id)}" tabindex="0">
+    <div class="price fuel"><b>${px ? px.toFixed(2) : '?'}</b><span>${esc(g)} $/L</span></div>
+    <div class="main">
+      <h3>${esc(f.name)}</h3>
+      <p class="sub">${esc(f.brand && f.brand !== f.name ? f.brand + ' · ' : '')}${f.distanceKm.toFixed(1)} km${f.address ? ' · ' + esc(f.address) : ''}</p>
+      <p class="pw">${esc(gradesText(f))}</p>
+      ${be ? `<p class="sub">${be}</p>` : ''}
+    </div>
+    <div class="side">${px ? `<span>${esc(fuelOverrides[f.id].date)}</span>` : '<span>Tap to add price</span>'}${cmp}</div>
+  </article>`;
+}
+function renderFuelList() {
+  const list = visibleFuel();
+  $('fuelStatus').textContent = fuelStatus || (center ? `${list.length} fuel station${list.length === 1 ? '' : 's'} within ${Math.min(S.radiusKm, 20)} km, nearest first` : 'Search a suburb or tap Near me.');
+  $('fuelList').innerHTML = list.map(fuelRowHtml).join('') || (center && !fuelStatus ? '<p class="empty">No fuel stations found.</p>' : '');
+}
+function openFuelDetail(id) {
+  const f = fuelStations.find((x) => x.id === id);
+  if (!f) return;
+  const saved = (fuelOverrides[f.id] && fuelOverrides[f.id].prices) || {};
+  const nav = `${f.lat},${f.lng}`;
+  $('dBody').innerHTML = `
+    <h2>${esc(f.name)}</h2>
+    <p class="sub">${esc([f.brand, f.address].filter(Boolean).join(' · '))}${f.hours ? ' · Hours: ' + esc(f.hours) : ''}</p>
+    <p class="sub">${esc(gradesText(f))} (from OpenStreetMap)</p>
+    <div class="nav">
+      <a class="btn primary" href="https://www.google.com/maps/dir/?api=1&destination=${nav}" target="_blank" rel="noopener">Google Maps</a>
+      <a class="btn" href="https://maps.apple.com/?daddr=${nav}" target="_blank" rel="noopener">Apple Maps</a>
+    </div>
+    <h3>Board prices here</h3>
+    <p class="sub">Type what the sign shows, in $/L. Saved on this device.</p>
+    <form id="fpForm" class="ov">
+      ${GRADES.map((g) => `<label>${g}<input id="fp${g}" type="number" step="0.001" min="0" inputmode="decimal" value="${saved[g] ?? ''}"></label>`).join('')}
+      <div class="ovb"><button class="btn primary" type="submit">Save prices</button>
+      <button class="btn" type="button" id="fpUse">Save and use as my fuel prices</button>
+      <button class="btn ghost" type="button" id="fpClear">Clear</button></div>
+    </form>
+    <p id="fpBe" class="be"></p>`;
+  const read = () => Object.fromEntries(GRADES.map((g) => [g, parseFloat($('fp' + g).value)]).filter(([, v]) => Number.isFinite(v) && v > 0));
+  const showBe = () => {
+    const px = read()[S.fuel.grade];
+    $('fpBe').innerHTML = px ? `At $${px.toFixed(2)} for ${esc(S.fuel.grade)}, charging beats this station below <b>${c(breakEven(px, S.vehicle, 'AC'))}/kWh</b> AC and <b>${c(breakEven(px, S.vehicle, 'DC'))}/kWh</b> DC.` : '';
+  };
+  const store = () => { const p = read(); if (Object.keys(p).length) fuelOverrides[f.id] = { prices: p, date: today() }; else delete fuelOverrides[f.id]; save(); };
+  $('fpForm').oninput = showBe;
+  $('fpForm').onsubmit = (e) => { e.preventDefault(); store(); render(); $('detail').close(); };
+  $('fpUse').onclick = () => {
+    store();
+    const p = read();
+    for (const g of GRADES) if (p[g]) { S.fuel.prices[g] = p[g]; $('p' + g).value = p[g]; }
+    S.fuel.setOn = `${today()} at ${f.name}`;
+    save(); render(); $('detail').close();
+  };
+  $('fpClear').onclick = () => { delete fuelOverrides[f.id]; save(); render(); $('detail').close(); };
+  showBe();
+  if (!$('detail').open) $('detail').showModal();
 }
 
 // ---------- detail ----------
@@ -282,8 +381,18 @@ function fillOverride(id) {
 }
 
 // ---------- search ----------
+async function loadFuel(pos) {
+  fuelStatus = 'Loading fuel stations…';
+  renderFuelList();
+  try { fuelStations = await fetchFuelStations({ lat: pos.lat, lng: pos.lng, radiusKm: S.radiusKm }); fuelStatus = ''; }
+  catch (e) { fuelStations = []; fuelStatus = 'Could not load fuel stations: ' + e.message; }
+  renderFuelList();
+  if (S.view === 'map') drawMap();
+}
+
 async function search(pos) {
   center = pos;
+  loadFuel(pos);
   $('status').textContent = 'Loading chargers…';
   try {
     const { sites: s, cached } = await fetchChargers({ lat: pos.lat, lng: pos.lng, radiusKm: S.radiusKm, key: S.ocmKey });
@@ -327,6 +436,7 @@ function openSettings() {
   $('sTesla').checked = S.memberships.tesla;
   $('sFox').checked = S.memberships.chargefox;
   $('sVot').value = S.valueOfTime;
+  $('sBrands').innerHTML = BRAND_NAMES.map((b) => `<label class="chip"><input type="checkbox" name="ownBrand" value="${esc(b)}" ${S.ownedBrands.includes(b) ? 'checked' : ''}>${esc(b)}</label>`).join('');
   if (!$('settings').open) $('settings').showModal();
 }
 
@@ -373,7 +483,7 @@ function bind() {
     el.checked = F.bands.includes(el.value);
     el.onchange = () => { F.bands = [...document.querySelectorAll('[name=band]:checked')].map((x) => x.value); save(); renderResults(); };
   });
-  const bool = { fCheaper: 'cheaperOnly', fUnknown: 'hideUnknown', fDown: 'hideDown', fRestricted: 'hideRestricted', fBattery: 'batteryFriendly' };
+  const bool = { fCheaper: 'cheaperOnly', fUnknown: 'hideUnknown', fDown: 'hideDown', fRestricted: 'hideRestricted', fBattery: 'batteryFriendly', fBrand: 'hideBrandLocked' };
   for (const [id, k] of Object.entries(bool)) {
     $(id).checked = F[k];
     $(id).onchange = () => { F[k] = $(id).checked; save(); renderResults(); };
@@ -389,14 +499,20 @@ function bind() {
   const setView = (v) => {
     S.view = v; save();
     document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === v));
-    $('list').hidden = v !== 'list'; $('split').hidden = v !== 'split'; $('map').hidden = v !== 'map';
+    $('list').hidden = v !== 'list'; $('split').hidden = v !== 'split'; $('mapWrap').hidden = v !== 'map'; $('fuelView').hidden = v !== 'fuel';
+    $('status').hidden = v === 'fuel'; $('sort').hidden = v === 'fuel';
     if (v === 'map') drawMap();
   };
   document.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => setView(b.dataset.view)));
   setView(S.view);
+  $('layChargers').checked = S.mapLayers.chargers; $('layFuel').checked = S.mapLayers.fuel;
+  $('layChargers').onchange = () => { S.mapLayers.chargers = $('layChargers').checked; save(); drawMap(); };
+  $('layFuel').onchange = () => { S.mapLayers.fuel = $('layFuel').checked; save(); drawMap(); };
+  $('fuelMyGrade').checked = S.fuelOnlyMyGrade;
+  $('fuelMyGrade').onchange = () => { S.fuelOnlyMyGrade = $('fuelMyGrade').checked; save(); renderFuelList(); if (S.view === 'map') drawMap(); };
   // rows
-  document.addEventListener('click', (e) => { const r = e.target.closest('.row'); if (r) openDetail(r.dataset.id); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList?.contains('row')) openDetail(e.target.dataset.id); });
+  document.addEventListener('click', (e) => { const r = e.target.closest('.row'); if (!r) return; if (r.dataset.fuel) openFuelDetail(r.dataset.fuel); else openDetail(r.dataset.id); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList?.contains('row')) { if (e.target.dataset.fuel) openFuelDetail(e.target.dataset.fuel); else openDetail(e.target.dataset.id); } });
   // dialogs
   document.querySelectorAll('dialog .close').forEach((b) => (b.onclick = () => b.closest('dialog').close()));
   $('openSettings').onclick = openSettings;
@@ -409,6 +525,7 @@ function bind() {
     for (const f of VFIELDS) { const v = parseFloat($('v_' + f).value); if (Number.isFinite(v) && v > 0) S.vehicle[f] = v; }
     S.memberships = { tesla: $('sTesla').checked, chargefox: $('sFox').checked };
     S.valueOfTime = +$('sVot').value || 0;
+    S.ownedBrands = [...document.querySelectorAll('[name=ownBrand]:checked')].map((x) => x.value);
     save(); $('settings').close(); $('vehName').textContent = S.vehicle.name;
     if (center && !sites.length) search(center); else render();
   };

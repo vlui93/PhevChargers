@@ -9,6 +9,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = readFileSync(path.join(root, 'test/fixture-ocm.json'), 'utf8');
+const overpass = readFileSync(path.join(root, 'test/fixture-overpass.json'), 'utf8');
 const shots = process.env.SHOTS || path.join(root, 'test/shots');
 const leafletDir = process.env.LEAFLET_DIR; // optional local copy of leaflet/dist when unpkg is unreachable
 mkdirSync(shots, { recursive: true });
@@ -27,6 +28,7 @@ async function run(viewport, name) {
   page.on('pageerror', (e) => errors.push(e.message));
   await page.route('https://api.openchargemap.io/**', (r) => r.fulfill({ contentType: 'application/json', body: fixture }));
   await page.route('https://nominatim.openstreetmap.org/**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify([{ lat: '-27.48', lon: '153.02', display_name: 'South Brisbane, Brisbane City, QLD' }]) }));
+  await page.route('https://overpass-api.de/**', (r) => r.fulfill({ contentType: 'application/json', body: overpass }));
   await page.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ status: 204, body: '' }));
   await page.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ contentType: 'text/css', body: '' }));
   if (leafletDir && existsSync(leafletDir)) {
@@ -42,6 +44,18 @@ async function run(viewport, name) {
   check(!names.includes('TEST CHAdeMO only'), `${name}: CHAdeMO-only site hidden (car can't use it)`);
   check(names[0] === 'TEST Free shopping centre', `${name}: free charger ranks first on saving (got ${names[0]})`);
   check(names[names.length - 1] === 'TEST No price', `${name}: unknown price ranks last`);
+
+  check(!names.includes('TEST Hotel Tesla destination'), `${name}: Tesla-only destination charger hidden`);
+  check(!names.includes('TEST Porsche Centre Brisbane'), `${name}: Porsche dealer charger hidden`);
+  check(names.includes('TEST Tesla Supercharger'), `${name}: open-to-all Supercharger kept`);
+  check(/Tesla app/.test(await page.textContent('.row[data-id="9"] .tags')), `${name}: Supercharger tagged Tesla app`);
+  check(/2 brand-only hidden/.test(await page.textContent('#status')), `${name}: status reports brand-only sites hidden`);
+  await page.click('.filters summary');
+  await page.click('label.chip:has(#fBrand)');
+  const all = await page.$$eval('#list .row h3', (h) => h.map((x) => x.textContent));
+  check(all.includes('TEST Hotel Tesla destination') && all.includes('TEST Porsche Centre Brisbane'), `${name}: turning the brand filter off shows them`);
+  await page.click('label.chip:has(#fBrand)');
+  await page.click('.filters summary');
 
   const be = await page.textContent('#be');
   check(/95/.test(be) && /47c/.test(be) && /50c/.test(be), `${name}: break-even for 95 shows 47c AC / 50c DC (${be.trim()})`);
@@ -83,7 +97,34 @@ async function run(viewport, name) {
   await page.click('.tabs button[data-view=map]');
   await page.waitForTimeout(400);
   const markers = await page.$$eval('#map path.leaflet-interactive', (p) => p.length).catch(() => 0);
-  check(markers >= 5, `${name}: map draws markers (${markers})`);
+  const fuelPins = await page.$$eval('#map path.fuelpin', (p) => p.length).catch(() => 0);
+  check(markers >= 9, `${name}: map draws charger and fuel markers (${markers})`);
+  check(fuelPins === 3, `${name}: 3 fuel pins, private depot excluded (${fuelPins})`);
+  await page.click('label.chip:has(#layFuel)');
+  const fuelOff = await page.$$eval('#map path.fuelpin', (p) => p.length).catch(() => 0);
+  check(fuelOff === 0, `${name}: fuel layer toggles off`);
+  await page.click('label.chip:has(#layFuel)');
+  await page.screenshot({ path: `${shots}/${name}-map.png` });
+
+  // fuel view
+  await page.click('.tabs button[data-view=fuel]');
+  const fnames = await page.$$eval('#fuelList .row h3', (h) => h.map((x) => x.textContent));
+  check(fnames.length === 3 && fnames[0] === 'TEST Servo One', `${name}: fuel list nearest first (${fnames.join(', ')})`);
+  await page.click('label.chip:has(#fuelMyGrade)');
+  const mine = await page.$$eval('#fuelList .row h3', (h) => h.map((x) => x.textContent));
+  check(!mine.includes('TEST Servo Two'), `${name}: "sells my grade" drops a station tagged as not selling 95`);
+  await page.click('label.chip:has(#fuelMyGrade)');
+  await page.click('#fuelList .row[data-fuel="n101"]');
+  await page.waitForSelector('#detail[open]');
+  await page.fill('#fp95', '1.95');
+  const fbe = await page.textContent('#fpBe');
+  check(/46c/.test(fbe) && /48c/.test(fbe), `${name}: station break-even shown (${fbe.trim()})`);
+  await page.screenshot({ path: `${shots}/${name}-fuel-detail.png` });
+  await page.click('#fpUse');
+  check((await page.inputValue('#p95')) === '1.95', `${name}: station price copied to fuel strip`);
+  check(/46c/.test(await page.textContent('#be')), `${name}: strip break-even updated from station price`);
+  check(/1\.95/.test(await page.textContent('#fuelList .row[data-fuel="n101"] .price b')), `${name}: station row shows saved price`);
+  await page.screenshot({ path: `${shots}/${name}-fuel.png`, fullPage: true });
   await page.click('.tabs button[data-view=list]');
 
   // detail + override
