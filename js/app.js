@@ -6,7 +6,7 @@ import { fetchChargers, fetchChargersAlongRoute, geocode } from './ocm.js';
 import { fetchFuelStations, fetchFuelAlongRoute } from './fuel.js';
 import { fetchRoute, thin, encodePolyline, projectOnRoute } from './route.js';
 import { buildSegments, planTrip, googleMapsUrl } from './trip.js';
-import { loadQldPrices, mergeStations, livePick, ago } from './qldfuel.js';
+import { loadLivePrices, mergeStations, livePick, ago, isLive, LIVE_SOURCES } from './livefuel.js';
 import { haversineKm } from './engine.js';
 
 const $ = (id) => document.getElementById(id);
@@ -54,7 +54,7 @@ let map = null, markerLayer = null;
 let fuelStations = [], fuelStatus = '';
 let hiddenBrand = 0;
 let routeInfo = null, stopIds = new Map(), tripPlan = null;
-let qld = null;
+let live = null;
 
 // ---------- pricing ----------
 function priceFor(site, conn) {
@@ -366,14 +366,14 @@ function fuelRowHtml(f) {
 }
 function priceTag(f) {
   const i = priceInfo(f);
-  if (!i) return f.source === 'qld' ? `<span>No ${esc(S.fuel.grade)} reported</span>` : '<span>Tap to add price</span>';
+  if (!i) return isLive(f) ? `<span>No ${esc(S.fuel.grade)} reported</span>` : '<span>Tap to add price</span>';
   return i.src === 'live' ? `<span class="tag good">Live · ${esc(ago(i.at))}</span>` : `<span class="tag mid">Your price · ${esc(String(i.at).slice(0, 10))}</span>`;
 }
 function renderFuelList() {
   const list = visibleFuel();
   $('fuelStatus').textContent = fuelStatus || (routeInfo ? `${list.length} fuel station${list.length === 1 ? '' : 's'} within ${Math.min(S.route.corridorKm, 5)} km of the route, in driving order`
     : center ? `${list.length} fuel station${list.length === 1 ? '' : 's'} within ${Math.min(S.radiusKm, 20)} km` : 'Search a suburb or tap Near me.') +
-    (qld && (center || routeInfo) && !fuelStatus ? ` · ${fuelStations.filter((f) => f.source === 'qld').length} with live QLD prices` : '');
+    (live && (center || routeInfo) && !fuelStatus ? ` · ${fuelStations.filter(isLive).length} with live prices` : '');
   $('fuelList').innerHTML = list.map(fuelRowHtml).join('') || ((center || routeInfo) && !fuelStatus ? '<p class="empty">No fuel stations found.</p>' : '');
 }
 function openFuelDetail(id) {
@@ -384,7 +384,7 @@ function openFuelDetail(id) {
   $('dBody').innerHTML = `
     <h2>${esc(f.name)}</h2>
     <p class="sub">${esc([f.brand, f.address].filter(Boolean).join(' · '))}${f.hours ? ' · Hours: ' + esc(f.hours) : ''}</p>
-    <p class="sub">${esc(gradesText(f))} (${f.source === 'qld' ? 'QLD Fuel Price Reporting' : 'from OpenStreetMap'})</p>
+    <p class="sub">${esc(gradesText(f))} (${isLive(f) ? LIVE_SOURCES[f.source].label : 'from OpenStreetMap'})</p>
     ${f.live && Object.keys(f.live).length ? `<h3>Live prices</h3><table class="opts">${GRADES.filter((g) => f.live[g]).map((g) => `<tr><td>${g}</td><td><b>$${f.live[g].price.toFixed(3)}</b></td><td>${esc(ago(f.live[g].at))}</td></tr>`).join('')}</table>` : ''}
     <div class="nav">
       <a class="btn primary" href="https://www.google.com/maps/dir/?api=1&destination=${nav}" target="_blank" rel="noopener">Google Maps</a>
@@ -496,8 +496,8 @@ function fillOverride(id) {
 
 // ---------- live fuel ----------
 function autoFuel() {
-  if (!qld || !S.fuel.auto) return;
-  const pool = fuelStations.filter((f) => f.source === 'qld' && (routeInfo || f.distanceKm <= 5));
+  if (!live || !S.fuel.auto) return;
+  const pool = fuelStations.filter((f) => isLive(f) && (routeInfo || f.distanceKm <= 5));
   const set = {};
   let n = 0, who = '';
   for (const g of GRADES) {
@@ -507,17 +507,17 @@ function autoFuel() {
   if (!Object.keys(set).length) return;
   for (const g of GRADES) if (set[g]) { S.fuel.prices[g] = set[g]; $('p' + g).value = set[g]; }
   const where = routeInfo ? 'along the route' : 'within 5 km';
-  S.fuel.setOn = S.fuel.autoStat === 'nearest' ? `from live price at ${who}` : `from the live ${S.fuel.autoStat} of ${n} QLD station${n === 1 ? '' : 's'} ${where}`;
+  S.fuel.setOn = S.fuel.autoStat === 'nearest' ? `from live price at ${who}` : `from the live ${S.fuel.autoStat} of ${n} station${n === 1 ? '' : 's'} ${where}`;
   save();
   renderFuel();
   renderResults();
 }
 
 function renderLive() {
-  $('liveRow').hidden = !qld;
-  if (!qld) return;
-  $('liveAge').textContent = `QLD data updated ${ago(qld.updated)}`;
-  $('qldCredit').hidden = false;
+  $('liveRow').hidden = !live;
+  if (!live) return;
+  $('liveAge').textContent = live.feeds.map((f) => `${LIVE_SOURCES[f.key].short} updated ${ago(f.updated)}`).join(' · ');
+  for (const f of live.feeds) $(f.key + 'Credit').hidden = false;
 }
 
 // ---------- search ----------
@@ -525,7 +525,7 @@ async function loadFuel(pos) {
   fuelStatus = 'Loading fuel stations…';
   renderFuelList();
   const r = Math.min(S.radiusKm, 20);
-  const near = qld ? qld.stations.map((q) => ({ ...q, distanceKm: haversineKm(pos.lat, pos.lng, q.lat, q.lng) })).filter((q) => q.distanceKm <= r) : [];
+  const near = live ? live.stations.map((q) => ({ ...q, distanceKm: haversineKm(pos.lat, pos.lng, q.lat, q.lng) })).filter((q) => q.distanceKm <= r) : [];
   let osm = [];
   try { osm = await fetchFuelStations({ lat: pos.lat, lng: pos.lng, radiusKm: S.radiusKm }); fuelStatus = ''; }
   catch (e) { fuelStatus = near.length ? '' : 'Could not load fuel stations: ' + e.message; }
@@ -582,7 +582,7 @@ async function loadFuelRoute() {
     const lim = Math.min(S.route.corridorKm, 5);
     const lats = routeInfo.points.map((p) => p.lat), lngs = routeInfo.points.map((p) => p.lng);
     const box = [Math.min(...lats) - 0.1, Math.max(...lats) + 0.1, Math.min(...lngs) - 0.1, Math.max(...lngs) + 0.1];
-    const near = qld ? qld.stations.filter((q) => q.lat >= box[0] && q.lat <= box[1] && q.lng >= box[2] && q.lng <= box[3]).map((q) => annotate({ ...q })).filter((x) => x.offKm <= lim) : [];
+    const near = live ? live.stations.filter((q) => q.lat >= box[0] && q.lat <= box[1] && q.lng >= box[2] && q.lng <= box[3]).map((q) => annotate({ ...q })).filter((x) => x.offKm <= lim) : [];
     let osm = [];
     try { osm = (await fetchFuelAlongRoute({ points: thin(routeInfo.points, 2), corridorKm: S.route.corridorKm })).map(annotate).filter((x) => x.offKm <= lim); }
     catch (e) { if (!near.length) throw e; }
@@ -768,7 +768,7 @@ function bind() {
 
 bind();
 render();
-qld = await loadQldPrices();
+live = await loadLivePrices();
 renderLive();
 if (S.mode === 'route' && S.route.planned && S.ocmKey) planRoute();
 else if (S.mode === 'place' && S.lastPlace && S.ocmKey) searchPlace();

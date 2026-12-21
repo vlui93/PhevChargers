@@ -15,9 +15,15 @@ Brand filter: Settings lists the car brands you own (Toyota by default). Dealer 
 
 Route mode: tap "Along a route", keep Sydney NSW → Brisbane QLD or type your own, pick a corridor (1–20 km) and tap Plan route. Chargers and fuel stations within the corridor are listed in driving order, grouped every 100 km, with km from the start and km off the route. The trip card is a battery-aware plan. It tracks the battery along the route (EV and petrol use rise with road speed from OSRM), shows where it runs flat, and picks stops by what each one saves on the rest of the trip after charge cost and detour. It compares hybrid-only cost with the plan, lets you cap minutes per stop and set a minimum saving, and opens the whole route with stops in Google Maps. Routes come from the public OSRM server. Charger search uses Open Charge Map's polyline search, so the whole corridor is one request.
 
-Live QLD fuel prices: a GitHub Action (`.github/workflows/pages.yml`) runs every 30 minutes, calls the Queensland Fuel Price Reporting API with the `QLD_FUEL_TOKEN` repo secret, and publishes `data/fuel-qld.json` alongside the site. The token never reaches the browser. The app merges those stations with OpenStreetMap ones, shows each live price with its age, and fills the fuel strip from the median, cheapest or nearest live price (within 5 km, or along the route in route mode). Typing a price yourself turns auto-fill off. Without the secret, the site deploys as before with no live prices.
+Live fuel prices (QLD and NSW): a GitHub Action (`.github/workflows/pages.yml`) runs every 30 minutes and publishes `data/fuel-qld.json` and `data/fuel-nsw.json` alongside the site. The QLD file comes from the Queensland Fuel Price Reporting API using the `QLD_FUEL_TOKEN` secret. The NSW file comes from the NSW FuelCheck API (v2, which also covers Tasmania) using the `NSW_FUEL_KEY` and `NSW_FUEL_SECRET` secrets. Keys never reach the browser. The app merges live stations with OpenStreetMap ones, shows each live price with its age, and fills the fuel strip from the median, cheapest or nearest live price (within 5 km, or along the route in route mode). Typing a price yourself turns auto-fill off. Either feed can be missing; the site deploys without it.
 
-Setup: register as a data consumer at fuelpricesqld.com.au, add the token under Settings → Secrets and variables → Actions as `QLD_FUEL_TOKEN`, and set Settings → Pages → Source to "GitHub Actions".
+The free NSW plan allows 2,500 calls a month and each refresh costs two (token and prices). The script reuses the published NSW file while it is under 55 minutes old, so NSW refreshes about hourly (about 1,500 calls a month). If the NSW API fails, the previous file is republished.
+
+QLD setup: register as a data consumer at fuelpricesqld.com.au and add the token under Settings → Secrets and variables → Actions as `QLD_FUEL_TOKEN`.
+
+NSW setup: sign up at api.nsw.gov.au, subscribe the app to the Fuel API product, and add its API key and secret as `NSW_FUEL_KEY` and `NSW_FUEL_SECRET`.
+
+For both, set Settings → Pages → Source to "GitHub Actions".
 
 Prices come from four places, in this order: your own entry for that site, official network rates, the price listed on Open Charge Map, then indicative network rates. Each row says which one it used. Check the operator's app before plugging in, and tap "Update price" to save what it shows.
 

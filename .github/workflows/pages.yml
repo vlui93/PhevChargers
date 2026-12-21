@@ -1,4 +1,4 @@
-name: Deploy site with live QLD fuel prices
+name: Deploy site with live QLD and NSW fuel prices
 
 on:
   push:
@@ -27,11 +27,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - id: pages
+        uses: actions/configure-pages@v5
       - name: Fetch QLD fuel prices
+        continue-on-error: true # a QLD outage should not block the deploy
         env:
           QLD_FUEL_TOKEN: ${{ secrets.QLD_FUEL_TOKEN }}
         run: node scripts/build-qld-fuel.mjs data/fuel-qld.json
-      - uses: actions/configure-pages@v5
+      - name: Fetch NSW FuelCheck prices
+        continue-on-error: true
+        env:
+          NSW_FUEL_KEY: ${{ secrets.NSW_FUEL_KEY }}
+          NSW_FUEL_SECRET: ${{ secrets.NSW_FUEL_SECRET }}
+          # Reuse the published copy while it is under 55 min old: keeps within 2,500 calls a month
+          NSW_FUEL_REUSE_URL: ${{ steps.pages.outputs.base_url }}/data/fuel-nsw.json
+        run: node scripts/build-nsw-fuel.mjs data/fuel-nsw.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: .

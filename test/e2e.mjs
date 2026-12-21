@@ -17,6 +17,8 @@ const leafletDir = process.env.LEAFLET_DIR; // optional local copy of leaflet/di
 mkdirSync(shots, { recursive: true });
 const qldOut = path.join(shots, 'fuel-qld.json');
 execFileSync('node', [path.join(root, 'scripts/build-qld-fuel.mjs'), qldOut], { env: { ...process.env, QLD_FUEL_FIXTURE_DIR: path.join(root, 'test/qld') } });
+const nswOut = path.join(shots, 'fuel-nsw.json');
+execFileSync('node', [path.join(root, 'scripts/build-nsw-fuel.mjs'), nswOut], { env: { ...process.env, NSW_FUEL_FIXTURE: path.join(root, 'test/nsw/prices.json') } });
 
 const server = spawn('python3', ['-m', 'http.server', '8765', '--bind', '127.0.0.1'], { cwd: root, stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 800));
@@ -207,6 +209,7 @@ async function runLive() {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.route('**/data/fuel-qld.json', (r) => r.fulfill({ path: qldOut, contentType: 'application/json' }));
+  await page.route('**/data/fuel-nsw.json', (r) => r.fulfill({ path: nswOut, contentType: 'application/json' }));
   await page.route('https://api.openchargemap.io/**', (r) => r.fulfill({ contentType: 'application/json', body: new URL(r.request().url()).searchParams.get('polyline') ? ocmRoute : fixture }));
   await page.route('https://router.project-osrm.org/**', (r) => r.fulfill({ contentType: 'application/json', body: osrm }));
   await page.route('https://overpass-api.de/**', (r) => r.fulfill({ contentType: 'application/json', body: overpass }));
@@ -220,18 +223,20 @@ async function runLive() {
   if (leafletDir && existsSync(leafletDir)) await page.route('https://unpkg.com/leaflet@1.9.4/dist/**', (r) => r.fulfill({ path: path.join(leafletDir, path.basename(new URL(r.request().url()).pathname)) }));
   await page.goto('http://127.0.0.1:8765/');
   await page.waitForSelector('#liveRow:not([hidden])');
-  check(/QLD data updated just now/.test(await page.textContent('#liveAge')), `${name}: live strip shows data age`);
+  check(/QLD updated just now · NSW updated just now/.test(await page.textContent('#liveAge')), `${name}: live strip shows age of both feeds (${await page.textContent('#liveAge')})`);
+  check(await page.isVisible('#nswCredit') && await page.isVisible('#qldCredit'), `${name}: QLD and NSW credits shown`);
+  check(/live prices/.test(await page.textContent('#liveRow')), `${name}: auto-fill label is state-neutral`);
   await page.fill('#place', 'South Brisbane');
   await page.click('#searchForm button[type=submit]');
   await page.waitForSelector('#list .row');
   await page.waitForFunction(() => /live/.test(document.getElementById('fuelDate').textContent));
   check((await page.inputValue('#p95')) === '1.979', `${name}: 95 auto-filled with live median (${await page.inputValue('#p95')})`);
-  check(/live median of 3 QLD stations within 5 km/.test(await page.textContent('#fuelDate')), `${name}: strip says where the price came from (${await page.textContent('#fuelDate')})`);
+  check(/live median of 3 stations within 5 km/.test(await page.textContent('#fuelDate')), `${name}: strip says where the price came from (${await page.textContent('#fuelDate')})`);
   await page.click('.tabs button[data-view=fuel]');
   const fnames = await page.$$eval('#fuelList .row h3', (h) => h.map((x) => x.textContent));
   check(fnames.includes('TEST Live Ampol South Brisbane') && !fnames.includes('TEST Servo One'), `${name}: OSM duplicate of a QLD station merged (${fnames.join(', ')})`);
   check(/Live ·/.test(await page.textContent('#fuelList .row[data-fuel="q9001"] .side')), `${name}: live tag with age on QLD station`);
-  check(/3 with live QLD prices/.test(await page.textContent('#fuelStatus')), `${name}: fuel status counts live stations`);
+  check(/3 with live prices/.test(await page.textContent('#fuelStatus')), `${name}: fuel status counts live stations`);
   await page.selectOption('#fuelSort', 'cheap');
   check((await page.textContent('#fuelList .row h3')) === 'TEST Live BP Woolloongabba', `${name}: cheapest-first sort`);
   await page.selectOption('#autoStat', 'cheapest');
@@ -252,6 +257,20 @@ async function runLive() {
   await page.waitForFunction(() => /along the route/.test(document.getElementById('fuelDate').textContent));
   await page.click('.tabs button[data-view=fuel]');
   check(/TEST Live Gold Coast/.test(await page.textContent('#fuelList')), `${name}: live QLD station found along the route`);
+  check(/TEST NSW BP Coffs Harbour/.test(await page.textContent('#fuelList')), `${name}: live NSW station found along the route`);
+  check(/Live ·/.test(await page.textContent('#fuelList .row[data-fuel="n7004"] .side')), `${name}: live tag on NSW station`);
+  check(!/TEST TAS Hobart/.test(await page.textContent('#fuelList')), `${name}: TAS station not on the route`);
+  await page.click('#fuelList .row[data-fuel="n7004"]');
+  await page.waitForSelector('#detail[open]');
+  check(/NSW FuelCheck/.test(await page.textContent('#dBody')) && /\$1\.959/.test(await page.textContent('#dBody')), `${name}: NSW station sheet names FuelCheck and shows $1.959`);
+  await page.click('#detail .close');
+  await page.click('.tabs button[data-view=list]');
+  await page.click('.mode button[data-mode=place]');
+  await page.fill('#place', 'Sydney');
+  await page.click('#searchForm button[type=submit]');
+  await page.waitForFunction(() => /within 5 km/.test(document.getElementById('fuelDate').textContent));
+  check((await page.inputValue('#p95')) === '1.999', `${name}: Sydney 95 filled from cheapest NSW live price (${await page.inputValue('#p95')})`);
+  await page.screenshot({ path: `${shots}/live-nsw.png` });
   check(errors.length === 0, `${name}: no page errors ${errors.join(' | ')}`);
   await ctx.close();
 }

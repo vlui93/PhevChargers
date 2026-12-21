@@ -32,7 +32,7 @@
     </div>
     <p class="hint"><span id="fuelDate"></span> Tap a grade to make it yours. Prices in $/L.</p>
     <div id="liveRow" class="live" hidden>
-      <label class="chip"><input type="checkbox" id="autoFuel">Fill from live QLD prices</label>
+      <label class="chip"><input type="checkbox" id="autoFuel">Fill from live prices</label>
       <select id="autoStat" aria-label="Which live price to use"><option value="median">Median nearby</option><option value="cheapest">Cheapest nearby</option><option value="nearest">Nearest station</option></select>
       <span id="liveAge" class="hint"></span>
     </div>
@@ -138,7 +138,7 @@
 </main>
 
 <footer class="wrap foot">
-  <p>Charger data © <a href="https://openchargemap.org" target="_blank" rel="noopener">Open Charge Map</a> contributors. Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, including fuel station locations. Routes by <a href="https://project-osrm.org" target="_blank" rel="noopener">OSRM</a>.<span id="qldCredit" hidden> Queensland fuel prices from the Queensland Government Fuel Price Reporting scheme.</span> Network prices are indicative unless marked official or verified by you. Check the operator’s app before plugging in.</p>
+  <p>Charger data © <a href="https://openchargemap.org" target="_blank" rel="noopener">Open Charge Map</a> contributors. Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, including fuel station locations. Routes by <a href="https://project-osrm.org" target="_blank" rel="noopener">OSRM</a>.<span id="qldCredit" hidden> Queensland fuel prices from the Queensland Government Fuel Price Reporting scheme.</span><span id="nswCredit" hidden> NSW fuel prices from FuelCheck, © State of New South Wales.</span> Network prices are indicative unless marked official or verified by you. Check the operator’s app before plugging in.</p>
 </footer>
 
 <dialog id="detail"><button class="close btn ghost" type="button" aria-label="Close">Close</button><div id="dBody"></div></dialog>

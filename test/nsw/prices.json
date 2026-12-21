@@ -1,0 +1,23 @@
+{"stations":[
+ {"brandid":"1","stationid":"1","brand":"Ampol","code":"7001","name":"TEST NSW Ampol Haymarket","address":"1 Test St, Haymarket NSW 2000","location":{"latitude":-33.879,"longitude":151.204},"state":"NSW"},
+ {"brandid":"2","stationid":"2","brand":"7-Eleven","code":"7002","name":"TEST NSW 7-Eleven Surry Hills","address":"2 Test Rd, Surry Hills NSW 2010","location":{"latitude":-33.886,"longitude":151.212},"state":"NSW"},
+ {"brandid":"3","stationid":"3","brand":"Shell","code":"7003","name":"TEST NSW Shell Pyrmont","address":"3 Test Ave, Pyrmont NSW 2009","location":{"latitude":-33.869,"longitude":151.194},"state":"NSW"},
+ {"brandid":"4","stationid":"4","brand":"BP","code":"7004","name":"TEST NSW BP Coffs Harbour","address":"4 Pacific Hwy, Coffs Harbour NSW 2450","location":{"latitude":-30.302,"longitude":153.112},"state":"NSW"},
+ {"brandid":"5","stationid":"5","brand":"Caltex","code":"7005","name":"TEST TAS Hobart","address":"5 Test St, Hobart TAS 7000","location":{"latitude":-42.88,"longitude":147.33},"state":"TAS"},
+ {"brandid":"5","stationid":"6","brand":"Caltex","code":"7006","name":"TEST NSW Bad coords","address":"Nowhere","location":{"latitude":0,"longitude":0},"state":"NSW"},
+ {"brandid":"5","stationid":"7","brand":"Caltex","code":"7007","name":"TEST NSW Diesel only","address":"7 Test St","location":{"latitude":-33.87,"longitude":151.21},"state":"NSW"}
+],
+"prices":[
+ {"stationcode":"7001","state":"NSW","fueltype":"P95","priceunit":"litre","price":205.9,"lastupdated":"21/12/2026 09:15:00"},
+ {"stationcode":"7001","state":"NSW","fueltype":"P95","priceunit":"litre","price":219.9,"lastupdated":"20/12/2026 08:00:00"},
+ {"stationcode":"7001","state":"NSW","fueltype":"U91","priceunit":"litre","price":189.9,"lastupdated":"21/12/2026 09:15:00"},
+ {"stationcode":"7001","state":"NSW","fueltype":"E10","priceunit":"litre","price":185.9,"lastupdated":"21/12/2026 09:15:00"},
+ {"stationcode":"7002","state":"NSW","fueltype":"P95","priceunit":"litre","price":199.9,"lastupdated":"21/12/2026 10:00:00"},
+ {"stationcode":"7002","state":"NSW","fueltype":"P98","priceunit":"litre","price":212.9,"lastupdated":"21/12/2026 10:00:00"},
+ {"stationcode":"7003","state":"NSW","fueltype":"P95","priceunit":"litre","price":209.9,"lastupdated":"21/12/2026 07:30:00"},
+ {"stationcode":"7004","state":"NSW","fueltype":"P95","priceunit":"litre","price":195.9,"lastupdated":"21/12/2026 06:00:00"},
+ {"stationcode":"7005","state":"TAS","fueltype":"P95","priceunit":"litre","price":214.9,"lastupdated":"21/12/2026 06:00:00"},
+ {"stationcode":"7006","state":"NSW","fueltype":"P95","priceunit":"litre","price":200.0,"lastupdated":"21/12/2026 06:00:00"},
+ {"stationcode":"7007","state":"NSW","fueltype":"DL","priceunit":"litre","price":199.9,"lastupdated":"21/12/2026 06:00:00"},
+ {"stationcode":"9999","state":"NSW","fueltype":"P95","priceunit":"litre","price":150.0,"lastupdated":"21/12/2026 06:00:00"}
+]}

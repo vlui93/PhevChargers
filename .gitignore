@@ -1,3 +1,4 @@
 node_modules/
 test/shots/
 data/fuel-qld.json
+data/fuel-nsw.json

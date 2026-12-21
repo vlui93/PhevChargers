@@ -1,29 +1,46 @@
-// Live Queensland fuel prices, published next to the app by the GitHub Action
-// (scripts/build-qld-fuel.mjs). Absent until the QLD_FUEL_TOKEN secret is set.
+// Live fuel prices published next to the app by the GitHub Action:
+// data/fuel-qld.json (scripts/build-qld-fuel.mjs) and data/fuel-nsw.json (scripts/build-nsw-fuel.mjs).
+// Each file is absent until its secrets are set, and the app works without either.
 import { haversineKm } from './engine.js';
 
 export const utc = (ts) => new Date(/Z|[+-]\d\d:?\d\d$/.test(ts) ? ts : ts + 'Z');
 
-export async function loadQldPrices(url = 'data/fuel-qld.json') {
+export const LIVE_SOURCES = {
+  qld: { file: 'data/fuel-qld.json', short: 'QLD', label: 'QLD Fuel Price Reporting' },
+  nsw: { file: 'data/fuel-nsw.json', short: 'NSW', label: 'NSW FuelCheck' },
+};
+export const isLive = (f) => !!f && f.source in LIVE_SOURCES;
+
+async function loadOne(key, url) {
   try {
     const res = await fetch(url, { cache: 'no-cache' });
     if (!res.ok) return null;
     const d = await res.json();
     if (!d || !Array.isArray(d.stations)) return null;
-    d.stations = d.stations.map((s) => ({
-      id: s.id, name: s.n, brand: s.b, address: s.a, lat: s.lat, lng: s.lng, source: 'qld',
+    const stations = d.stations.map((s) => ({
+      id: s.id, name: s.n, brand: s.b, address: s.a, lat: s.lat, lng: s.lng, source: key,
       grades: Object.fromEntries(['E10', '91', '95', '98'].map((g) => [g, s.p[g] ? true : null])),
       live: Object.fromEntries(Object.entries(s.p).map(([g, [price, at]]) => [g, { price, at: utc(at).toISOString() }])),
     }));
-    return d;
+    return { key, updated: d.updated, stations };
   } catch { return null; }
 }
 
-// QLD stations near a point, plus OSM stations that aren't the same station (within 150 m).
-export function mergeStations(qldNear, osm) {
-  const out = [...qldNear];
+// Returns { feeds: [{key, updated, count}], stations } or null when no file is published.
+export async function loadLivePrices(base = '') {
+  const got = (await Promise.all(Object.entries(LIVE_SOURCES).map(([k, s]) => loadOne(k, base + s.file)))).filter(Boolean);
+  if (!got.length) return null;
+  return {
+    feeds: got.map((g) => ({ key: g.key, updated: g.updated, count: g.stations.length })),
+    stations: got.flatMap((g) => g.stations),
+  };
+}
+
+// Live stations near a point, plus OSM stations that aren't the same station (within 150 m).
+export function mergeStations(liveNear, osm) {
+  const out = [...liveNear];
   for (const o of osm) {
-    if (!qldNear.some((q) => haversineKm(q.lat, q.lng, o.lat, o.lng) < 0.15)) out.push(o);
+    if (!liveNear.some((q) => haversineKm(q.lat, q.lng, o.lat, o.lng) < 0.15)) out.push(o);
   }
   return out;
 }
