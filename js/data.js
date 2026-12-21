@@ -14,13 +14,15 @@ export const VEHICLES = {
     petrolLPer100: 4.8, // NRMA launch test, battery depleted
     effAc: 0.88,
     effDc: 0.93,
+    evSpeedPct: 6, // extra EV use per 10 km/h above 60 (assumption)
+    petrolSpeedPct: 5, // extra petrol use per 10 km/h above 60 (assumption)
   },
   custom: {
     name: 'Custom vehicle',
     phev: false,
     plugs: ['type2', 'ccs2'],
     acMaxKw: 11, acSinglePhaseKw: 7.4, dcMaxKw: 150, dcAvgKw: 90,
-    usableKwh: 60, evKwhPer100: 17, petrolLPer100: 7, effAc: 0.88, effDc: 0.93,
+    usableKwh: 60, evKwhPer100: 17, petrolLPer100: 7, effAc: 0.88, effDc: 0.93, evSpeedPct: 6, petrolSpeedPct: 5,
   },
 };
 

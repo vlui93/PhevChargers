@@ -2,7 +2,7 @@
 
 Working name. A web app that ranks public chargers by what a session will cost your car, rather than by what the charger is rated for.
 
-Status: phase 1 is live. Phase 2 so far adds fuel stations on the map and in a Fuel tab (OpenStreetMap locations, board prices you enter), plus a filter for chargers tied to car brands you don't own, route corridor mode (Sydney → Brisbane by default) with best-value stops, and live QLD fuel prices through a scheduled GitHub Action. NSW FuelCheck is not connected yet. Live fuel prices still need the QLD and NSW API registrations.
+Status: phase 1 is live. Phase 2 so far adds fuel stations on the map and in a Fuel tab (OpenStreetMap locations, board prices you enter), plus a filter for chargers tied to car brands you don't own, route corridor mode (Sydney → Brisbane by default) with a battery-aware PHEV trip plan and Google Maps hand-off, and live QLD fuel prices through a scheduled GitHub Action. NSW FuelCheck is not connected yet. Live fuel prices still need the QLD and NSW API registrations.
 
 ## 1. What the research found
 

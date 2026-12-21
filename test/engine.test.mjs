@@ -111,7 +111,7 @@ test('haversine', async () => {
 });
 
 test('route helpers', async () => {
-  const { encodePolyline, thin, projectOnRoute, pickStops } = await import('../js/route.js');
+  const { encodePolyline, thin, projectOnRoute } = await import('../js/route.js');
   // Google's documented example
   assert.equal(encodePolyline([{ lat: 38.5, lng: -120.2 }, { lat: 40.7, lng: -120.95 }, { lat: 43.252, lng: -126.453 }]), '_p~iF~ps|U_ulLnnqC_mqNvxq`@');
   const line = thin([{ lat: -27.0, lng: 153.0 }, { lat: -27.0, lng: 153.0005 }, { lat: -27.0, lng: 153.1 }, { lat: -27.0, lng: 153.2 }], 0.5);
@@ -119,8 +119,6 @@ test('route helpers', async () => {
   assert.ok(Math.abs(line[2].km - 19.8) < 0.3, `got ${line[2].km}`);
   const p = projectOnRoute(line, -27.02, 153.1); // ~2.2 km south of the 10 km mark
   assert.ok(Math.abs(p.alongKm - 9.9) < 0.3 && Math.abs(p.offKm - 2.2) < 0.2, JSON.stringify(p));
-  const stops = pickStops([{ alongKm: 10, saving: 5 }, { alongKm: 50, saving: 6 }, { alongKm: 300, saving: 2 }, { alongKm: 400, saving: -1 }], 3, 120);
-  assert.deepEqual(stops.map((s) => s.alongKm), [50, 300]);
 });
 
 test('QLD fuel dataset builder', async () => {
@@ -142,4 +140,46 @@ test('QLD fuel dataset builder', async () => {
   const bp = d.stations.find((s) => s.id === 'q9002');
   assert.equal(bp.p['98'], undefined); // 9999 = not sold
   assert.equal(d.count, 4);
+});
+
+test('trip plan: battery tracking, stop choice, totals', async () => {
+  const { speedFactor, buildSegments, drive, planTrip, googleMapsUrl, minutesAt } = await import('../js/trip.js');
+  const v = { ...VEHICLES.rav4phev2026, evSpeedPct: 6, petrolSpeedPct: 5 };
+  assert.equal(speedFactor(50, 6), 1);
+  assert.ok(Math.abs(speedFactor(110, 6) - 1.3) < 1e-9);
+  // 600 km straight route at 100 km/h, points every 10 km
+  const pts = Array.from({ length: 61 }, (_, i) => ({ km: i * 10, t: i * 6 }));
+  const segs = buildSegments(pts, v);
+  assert.ok(Math.abs(segs[0].speed - 100) < 1e-9);
+  const ev = 0.18 * speedFactor(100, 6); // kWh/km
+  const d = drive(segs, 0, 600, 10);
+  assert.ok(Math.abs(d.flatAt - 10 / ev) < 0.01, `flat at ${d.flatAt}`);
+  assert.equal(Math.round(minutesAt(segs, 300)), 180);
+
+  const tariffs = { cheap: 0.3, dear: 0.8 };
+  const chargeAt = (c, from, to) => {
+    const kWhBattery = (v.usableKwh * (to - from)) / 100;
+    return { kWhBattery, cost: (kWhBattery / 0.88) * tariffs[c.kind], minutes: 30 };
+  };
+  const base = { segs, totalKm: 600, v, startPct: 20, targetPct: 80, fuelPrice: 2.0, chargeAt };
+  const p = planTrip({ ...base, cands: [
+    { id: 'dear', kind: 'dear', alongKm: 100, offKm: 0.5 },
+    { id: 'cheap1', kind: 'cheap', alongKm: 140, offKm: 0.5 },
+    { id: 'cheap2', kind: 'cheap', alongKm: 160, offKm: 0.2 }, // too close to cheap1 for a second stop
+    { id: 'cheap3', kind: 'cheap', alongKm: 400, offKm: 1 },
+    { id: 'end', kind: 'cheap', alongKm: 598, offKm: 0 }, // too near the end to be worth it
+  ] });
+  const ids = p.stops.map((s) => s.cand.id);
+  assert.ok(!ids.includes('dear'), ids.join());
+  assert.ok(ids.includes('cheap3'), ids.join());
+  assert.ok(!ids.includes('end'), ids.join());
+  assert.equal(ids.filter((x) => x.startsWith('cheap1') || x.startsWith('cheap2')).length, 1);
+  assert.ok(p.saving > 0 && Math.abs(p.base.cost - p.plan.total - p.saving) < 1e-9);
+  assert.ok(p.plan.litres < p.base.litres);
+  // dear-only route: no stops, plan equals baseline
+  const none = planTrip({ ...base, cands: [{ id: 'dear', kind: 'dear', alongKm: 200, offKm: 0 }] });
+  assert.equal(none.stops.length, 0);
+  assert.ok(Math.abs(none.plan.total - none.base.cost) < 1e-9);
+  const url = googleMapsUrl({ lat: -33.87, lng: 151.21 }, { lat: -27.48, lng: 153.02 }, [{ lat: -31.43, lng: 152.9 }]);
+  assert.ok(url.includes('waypoints=-31.43%2C152.9') && url.includes('origin=-33.87%2C151.21'), url);
 });

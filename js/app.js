@@ -4,7 +4,8 @@ import {
 import { VEHICLES, networkTariff } from './data.js';
 import { fetchChargers, fetchChargersAlongRoute, geocode } from './ocm.js';
 import { fetchFuelStations, fetchFuelAlongRoute } from './fuel.js';
-import { fetchRoute, thin, encodePolyline, projectOnRoute, pickStops } from './route.js';
+import { fetchRoute, thin, encodePolyline, projectOnRoute } from './route.js';
+import { buildSegments, planTrip, googleMapsUrl } from './trip.js';
 import { loadQldPrices, mergeStations, livePick, ago } from './qldfuel.js';
 import { haversineKm } from './engine.js';
 
@@ -36,6 +37,7 @@ const DEFAULTS = {
   fuelOnlyMyGrade: false,
   mode: 'place',
   route: { from: 'Sydney NSW', to: 'Brisbane QLD', corridorKm: 5, planned: false },
+  trip: { maxMin: 30, minSave: 1 },
   sort: 'saving', view: 'list', radiusKm: 10, lastPlace: '',
 };
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ? v : d; } catch { return d; } };
@@ -51,7 +53,7 @@ let rows = [];
 let map = null, markerLayer = null;
 let fuelStations = [], fuelStatus = '';
 let hiddenBrand = 0;
-let routeInfo = null, stopIds = new Set();
+let routeInfo = null, stopIds = new Map(), tripPlan = null;
 let qld = null;
 
 // ---------- pricing ----------
@@ -118,7 +120,8 @@ function buildRows() {
     rows.push({ site, opts: sorted, best, bestAC, bestDC, ...best, distanceKm: site.distanceKm, alongKm: site.alongKm });
   }
   rows = sortRows(rows, S.sort);
-  stopIds = new Set(routeInfo ? pickStops(rows).map((r) => r.site.id) : []);
+  tripPlan = routeInfo ? makePlan() : null;
+  stopIds = new Map(tripPlan ? tripPlan.stops.map((s, i) => [s.cand.id, i + 1]) : []);
   if (f.batteryFriendly) rows.sort((a, b) => (a.best.conn.current === 'AC' ? 0 : 1) - (b.best.conn.current === 'AC' ? 0 : 1));
 }
 
@@ -139,7 +142,7 @@ function badges(site, o) {
   if (o.price.confidence !== 'user' && o.price.confidence !== 'official') b.push([cl, ct]);
   if (o.price.tariff && o.price.tariff.perMin) b.push(['Per-minute pricing', 'mid']);
   if (o.idle > 0) b.push([`Idle fee ${money(o.idle)}`, 'bad']);
-  if (stopIds.has(site.id)) b.push(['Best value stop', 'good']);
+  if (stopIds.has(site.id)) b.push([`Planned stop ${stopIds.get(site.id)}`, 'good']);
   if (site._brand) b.push(site._brand.locked ? [site._brand.note, 'bad'] : site._brand.brand === 'Tesla' ? ['Tesla app', 'mid'] : [`${site._brand.brand} site`, 'mid']);
   if (site.points <= 1) b.push(['Single plug', 'mid']);
   if (o.limitedByStay) b.push(['Won’t reach target in your stay', 'mid']);
@@ -214,24 +217,66 @@ function renderResults() {
 }
 const cur = (r, k) => (k === 'AC' ? r.bestAC : r.bestDC);
 
+function makePlan() {
+  const v = S.vehicle, fuelPrice = S.fuel.prices[S.fuel.grade];
+  if (!fuelPrice) return null;
+  // each site's cheapest known option is its candidate
+  const cands = [];
+  for (const r of rows) {
+    const o = r.opts.filter((x) => x.cost != null).sort((p, q) => p.cPerKwh - q.cPerKwh)[0];
+    if (o) cands.push({ id: r.site.id, alongKm: r.site.alongKm, offKm: r.site.offKm, lat: r.site.lat, lng: r.site.lng, row: r, opt: o });
+  }
+  const chargeAt = (c, from, to) => {
+    const e = evaluate(c.opt.conn, c.opt.price.tariff, v, { from, to, stayMin: S.trip.maxMin }, S.fuel);
+    return e.cost == null ? null : { kWhBattery: e.kWhBattery, cost: e.cost, minutes: e.minutes, kw: e.kw };
+  };
+  if (!routeInfo.segs) routeInfo.segs = buildSegments(routeInfo.points, v);
+  return planTrip({
+    segs: routeInfo.segs, totalKm: routeInfo.points[routeInfo.points.length - 1].km, v,
+    startPct: S.plan.from, targetPct: S.plan.to, fuelPrice, cands, chargeAt, minSaving: S.trip.minSave,
+  });
+}
+
 function renderTrip() {
   const el = $('trip');
   if (!routeInfo || S.mode !== 'route') { el.hidden = true; return; }
   el.hidden = false;
-  const v = S.vehicle, g = S.fuel.grade, px = S.fuel.prices[g];
-  const h = Math.floor(routeInfo.minutes / 60), m = Math.round(routeInfo.minutes % 60);
-  const evKm = (v.usableKwh * (S.plan.from / 100)) / v.evKwhPer100 * 100;
-  const fullKm = v.usableKwh / v.evKwhPer100 * 100;
-  const petrol = px ? Math.max(0, routeInfo.km - evKm) / 100 * v.petrolLPer100 * px : null;
-  const stops = rows.filter((r) => stopIds.has(r.site.id)).sort((a, b) => a.alongKm - b.alongKm);
-  const saved = stops.reduce((t, r) => t + r.saving, 0);
+  const g = S.fuel.grade, p = tripPlan;
+  const hm = (m) => (m < 60 ? `${Math.round(m)} min` : `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, '0')} min`);
+  const gmaps = googleMapsUrl(routeInfo.fromPos, routeInfo.toPos, p ? p.stops.map((s) => s.cand) : []);
+  const controls = `<div class="tctl">
+      <label>Max time per stop<select id="tMax">${[15, 20, 30, 45, 60].map((m) => `<option value="${m}" ${m === S.trip.maxMin ? 'selected' : ''}>${m} min</option>`).join('')}</select></label>
+      <label>Stop only if it saves at least<select id="tSave">${[0.5, 1, 2, 5].map((d) => `<option value="${d}" ${d === S.trip.minSave ? 'selected' : ''}>${money(d)}</option>`).join('')}</select></label>
+    </div>`;
+  let body;
+  if (!p) body = `<p>Enter a price for ${esc(g)} to plan stops.</p>`;
+  else {
+    const stops = p.stops.map((s, i) => {
+      const site = s.cand.row.site;
+      return `<li><div class="sh"><b>${i + 1}. <a href="#" data-stop="${site.id}">${esc(site.name)}</a></b><span>${Math.round(s.cand.alongKm)} km · ${hm(s.atMin)} in</span></div>
+        <div class="sd">${esc(powerLine(s.cand.opt))} · ${Math.round(s.cand.opt.cPerKwh)}c/kWh</div>
+        <div class="sd">Arrive ${Math.round(s.arrPct)}% → leave ${Math.round(s.leavePct)}% · ${Math.round(s.charge.minutes)} min · ${money(s.charge.cost)}${s.detour > 0.05 ? ` + ${money(s.detour)} detour` : ''} · <span class="good">saves ${money(s.net)}</span></div>
+        <div class="sd"><a href="https://www.google.com/maps/dir/?api=1&destination=${site.lat},${site.lng}" target="_blank" rel="noopener">Navigate to this stop</a></div></li>`;
+    }).join('');
+    const flat = p.base.flatAt == null ? `Your ${S.plan.from}% battery lasts the whole trip.`
+      : `Without charging, your ${S.plan.from}% battery runs out at about ${Math.round(p.base.flatAt)} km (${hm(p.base.flatAtMin)} in), then it’s petrol.`;
+    body = `<div class="cmp">
+        <div><span>Hybrid only</span><b>${money(p.base.cost)}</b><small>${p.base.litres.toFixed(1)} L of ${esc(g)}</small></div>
+        <div class="${p.stops.length ? 'win' : ''}"><span>With this plan</span><b>${money(p.plan.total)}</b><small>${money(p.plan.petrolCost)} petrol + ${money(p.plan.chargeCost)} charging</small></div>
+        <div><span>You save</span><b class="${p.saving > 0 ? 'good' : ''}">${money(Math.max(0, p.saving))}</b><small>${p.stops.length} stop${p.stops.length === 1 ? '' : 's'} · ${Math.round(p.plan.chargeMin)} min charging</small></div>
+      </div>
+      <p>${flat}</p>
+      ${p.stops.length ? `<ol class="stops">${stops}</ol><p class="sub">Arrive with about ${Math.round(p.plan.arrivePct)}% battery. Each stop is chosen for what it saves on the rest of the trip, after the charge cost and the detour. Stops are at least 40 km apart.</p>`
+        : `<p>No charger on this route saves you ${money(S.trip.minSave)} or more against ${esc(g)}, so driving on hybrid is cheapest. Lower the minimum saving or allow longer stops to see marginal options.</p>`}`;
+  }
   el.innerHTML = `<h2>${esc(routeInfo.fromLabel)} → ${esc(routeInfo.toLabel)}</h2>
-    <p class="big"><b>${Math.round(routeInfo.km)} km</b> · about ${h} h ${m} min driving</p>
-    <p>On hybrid after your ${S.plan.from}% battery runs out, the trip uses about <b>${money(petrol)}</b> of ${esc(g)}. A ${S.plan.from}→${S.plan.to}% charge adds about ${Math.round(fullKm * (S.plan.to - S.plan.from) / 100)} km of EV driving.</p>
-    ${stops.length ? `<p>Best value stops, at least 120 km apart:</p><ol class="stops">${stops.map((r) => `<li><a href="#" data-stop="${r.site.id}">${esc(r.site.name)}</a> · ${Math.round(r.alongKm)} km · ${Math.round(r.cPerKwh)}c/kWh · saves ${money(r.saving)}</li>`).join('')}</ol>
-      <p>${stops.length === 1 ? 'Charging there' : stops.length === 2 ? 'Charging at both' : `Charging at all ${stops.length}`} saves about <b>${money(saved)}</b> against running on ${esc(g)}. You don’t have to stop to charge. Use these where you’d stop for a break anyway.</p>`
-    : `<p>No charger on this route beats ${esc(g)} at your prices, so driving on hybrid is cheapest. Free and cheap AC stops show up as soon as they beat petrol.</p>`}`;
+    <p class="big"><b>${Math.round(routeInfo.km)} km</b> · about ${hm(routeInfo.minutes)} driving</p>
+    ${controls}${body}
+    <div class="nav"><a id="gmapsTrip" class="btn primary" href="${esc(gmaps)}" target="_blank" rel="noopener">Open route${p && p.stops.length ? ' with stops' : ''} in Google Maps</a></div>
+    <p class="hint">EV use is modelled as ${S.vehicle.evKwhPer100} kWh/100km up to 60 km/h, rising ${S.vehicle.evSpeedPct ?? 6}% per 10 km/h above that. Petrol use rises ${S.vehicle.petrolSpeedPct ?? 5}% per 10 km/h. Tune both in Settings.</p>`;
   el.querySelectorAll('[data-stop]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); openDetail(a.dataset.stop); }));
+  $('tMax').onchange = () => { S.trip.maxMin = +$('tMax').value; save(); renderResults(); };
+  $('tSave').onchange = () => { S.trip.minSave = +$('tSave').value; save(); renderResults(); };
 }
 
 function renderOperators() {
@@ -504,7 +549,7 @@ async function planRoute() {
     const b = await geocode(to);
     $('status').textContent = 'Working out the route…';
     const r = await fetchRoute(a, b);
-    routeInfo = { ...r, fromLabel: a.label.split(',')[0], toLabel: b.label.split(',')[0] };
+    routeInfo = { ...r, fromLabel: a.label.split(',')[0], toLabel: b.label.split(',')[0], fromPos: a, toPos: b };
   } catch (e) { render(); $('status').textContent = e.message; return; }
   loadFuelRoute();
   await loadRouteChargers();
@@ -601,7 +646,7 @@ function nearMe() {
 }
 
 // ---------- settings ----------
-const VFIELDS = ['usableKwh', 'acMaxKw', 'dcMaxKw', 'dcAvgKw', 'evKwhPer100', 'petrolLPer100', 'effAc', 'effDc'];
+const VFIELDS = ['usableKwh', 'acMaxKw', 'dcMaxKw', 'dcAvgKw', 'evKwhPer100', 'petrolLPer100', 'effAc', 'effDc', 'evSpeedPct', 'petrolSpeedPct'];
 function openSettings() {
   $('sKey').value = S.ocmKey;
   $('sVehicle').value = S.vehicleId;
@@ -714,6 +759,7 @@ function bind() {
     S.memberships = { tesla: $('sTesla').checked, chargefox: $('sFox').checked };
     S.valueOfTime = +$('sVot').value || 0;
     S.ownedBrands = [...document.querySelectorAll('[name=ownBrand]:checked')].map((x) => x.value);
+    if (routeInfo) routeInfo.segs = null;
     save(); $('settings').close(); $('vehName').textContent = S.vehicle.name;
     if (center && !sites.length) search(center); else render();
   };

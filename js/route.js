@@ -5,14 +5,24 @@ import { haversineKm } from './engine.js';
 const OSRM = 'https://router.project-osrm.org/route/v1/driving/';
 
 export async function fetchRoute(from, to) {
-  const url = `${OSRM}${from.lng},${from.lat};${to.lng},${to.lat}?overview=full&geometries=geojson`;
+  const url = `${OSRM}${from.lng},${from.lat};${to.lng},${to.lat}?overview=full&geometries=geojson&annotations=duration`;
   const res = await fetch(url);
   if (!res.ok) throw new Error('Route lookup returned ' + res.status);
   const j = await res.json();
   if (j.code !== 'Ok' || !j.routes || !j.routes.length) throw new Error('No driving route found');
   const r = j.routes[0];
   const pts = r.geometry.coordinates.map(([lng, lat]) => ({ lat, lng }));
-  return { points: thin(pts, 0.5), km: r.distance / 1000, minutes: r.duration / 60 };
+  // cumulative minutes at each point, from OSRM's per-segment durations
+  const durs = r.legs && r.legs.length === 1 && r.legs[0].annotation && r.legs[0].annotation.duration;
+  if (durs && durs.length === pts.length - 1) {
+    let t = 0;
+    pts[0].t = 0;
+    durs.forEach((d, i) => { t += d / 60; pts[i + 1].t = t; });
+  }
+  const points = thin(pts, 0.5);
+  const km = points[points.length - 1].km;
+  if (points.some((p) => p.t == null)) for (const p of points) p.t = (p.km / km) * (r.duration / 60); // even pace fallback
+  return { points, km: r.distance / 1000, minutes: r.duration / 60 };
 }
 
 // Keeps points at least minKm apart (plus the last), and adds cumulative km.
@@ -67,15 +77,4 @@ export function projectOnRoute(route, lat, lng) {
     if (d < best.offKm) best = { offKm: d, alongKm: a.km + t * (b.km - a.km) };
   }
   return best;
-}
-
-// Picks up to n good stops spaced at least gapKm apart along the route.
-export function pickStops(rows, n = 3, gapKm = 120) {
-  const cands = rows.filter((r) => r.saving != null && r.saving > 0).sort((a, b) => b.saving - a.saving);
-  const out = [];
-  for (const r of cands) {
-    if (out.every((o) => Math.abs(o.alongKm - r.alongKm) >= gapKm)) out.push(r);
-    if (out.length >= n) break;
-  }
-  return out.sort((a, b) => a.alongKm - b.alongKm);
 }
