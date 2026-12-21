@@ -31,6 +31,11 @@
       <div class="g"><label><input type="radio" name="grade" id="g98" value="98"><span>98</span></label><input id="p98" class="pp" type="number" step="0.001" min="0" inputmode="decimal" aria-label="98 price per litre"></div>
     </div>
     <p class="hint"><span id="fuelDate"></span> Tap a grade to make it yours. Prices in $/L.</p>
+    <div id="liveRow" class="live" hidden>
+      <label class="chip"><input type="checkbox" id="autoFuel">Fill from live QLD prices</label>
+      <select id="autoStat" aria-label="Which live price to use"><option value="median">Median nearby</option><option value="cheapest">Cheapest nearby</option><option value="nearest">Nearest station</option></select>
+      <span id="liveAge" class="hint"></span>
+    </div>
     <p id="be" class="be"></p>
     <details><summary>Break-even for every grade</summary><table id="beAll" class="beall"></table></details>
   </section>
@@ -125,14 +130,15 @@
   </div>
   <section id="fuelView" hidden>
     <p id="fuelStatus" class="status"></p>
-    <label class="chip"><input type="checkbox" id="fuelMyGrade">Only stations listed as selling my grade</label>
-    <p class="hint">Station locations from OpenStreetMap. Live prices aren’t connected yet, so tap a station to save the board price. You can use it as your fuel price.</p>
+    <div class="fuelbar"><label class="chip"><input type="checkbox" id="fuelMyGrade">Only stations listed as selling my grade</label>
+    <select id="fuelSort" aria-label="Sort fuel stations"><option value="near">Nearest / driving order</option><option value="cheap">Cheapest for my grade</option></select></div>
+    <p class="hint">Queensland stations show live prices from the state’s fuel price reporting scheme. Elsewhere, locations come from OpenStreetMap: tap a station to save the board price.</p>
     <div id="fuelList" class="list"></div>
   </section>
 </main>
 
 <footer class="wrap foot">
-  <p>Charger data © <a href="https://openchargemap.org" target="_blank" rel="noopener">Open Charge Map</a> contributors. Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, including fuel station locations. Routes by <a href="https://project-osrm.org" target="_blank" rel="noopener">OSRM</a>. Network prices are indicative unless marked official or verified by you. Check the operator’s app before plugging in.</p>
+  <p>Charger data © <a href="https://openchargemap.org" target="_blank" rel="noopener">Open Charge Map</a> contributors. Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, including fuel station locations. Routes by <a href="https://project-osrm.org" target="_blank" rel="noopener">OSRM</a>.<span id="qldCredit" hidden> Queensland fuel prices from the Queensland Government Fuel Price Reporting scheme.</span> Network prices are indicative unless marked official or verified by you. Check the operator’s app before plugging in.</p>
 </footer>
 
 <dialog id="detail"><button class="close btn ghost" type="button" aria-label="Close">Close</button><div id="dBody"></div></dialog>

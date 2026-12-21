@@ -1,0 +1,8 @@
+{"S":[
+ {"S":9001,"N":"TEST Live Ampol South Brisbane","A":"1 Test St, South Brisbane QLD 4101","B":5,"P":"4101","Lat":-27.4741,"Lng":153.0191},
+ {"S":"9002","N":"TEST Live BP Woolloongabba","A":"2 Test Rd, Woolloongabba QLD 4102","B":2,"P":"4102","Lat":-27.488,"Lng":153.036},
+ {"S":9003,"N":"TEST Live Shell Toowong","A":"3 Test Ave, Toowong QLD 4066","B":7,"P":"4066","Lat":-27.484,"Lng":152.99},
+ {"S":9004,"N":"TEST Bad coords","A":"Nowhere","B":7,"P":"N/A","Lat":0,"Lng":0},
+ {"S":9005,"N":"TEST Diesel only","A":"5 Test St","B":2,"P":"4000","Lat":-27.47,"Lng":153.02},
+ {"S":9006,"N":"TEST Live Gold Coast","A":"6 Test Hwy, Coomera QLD 4209","B":5,"P":"4209","Lat":-27.86,"Lng":153.31}
+]}

@@ -1,0 +1,14 @@
+{"SitePrices":[
+ {"SiteId":9001,"FuelId":2,"TransactionDateUtc":"2026-12-21T01:10:00","Price":1859},
+ {"SiteId":9001,"FuelId":5,"TransactionDateUtc":"2026-12-21T01:10:00","Price":1979},
+ {"SiteId":9001,"FuelId":5,"TransactionDateUtc":"2026-12-20T01:10:00","Price":2099},
+ {"SiteId":9001,"FuelId":8,"TransactionDateUtc":"2026-12-21T01:10:00","Price":2089},
+ {"SiteId":9001,"FuelId":12,"TransactionDateUtc":"2026-12-21T01:10:00","Price":1839},
+ {"SiteId":"9002","FuelId":5,"TransactionDateUtc":"2026-12-21T00:40:00","Price":1919},
+ {"SiteId":9002,"FuelId":8,"TransactionDateUtc":"2026-12-21T00:40:00","Price":9999},
+ {"SiteId":9003,"FuelId":5,"TransactionDateUtc":"2026-12-20T22:00:00","Price":2049},
+ {"SiteId":9003,"FuelId":2,"TransactionDateUtc":"2026-12-20T22:00:00","Price":1899},
+ {"SiteId":9004,"FuelId":5,"TransactionDateUtc":"2026-12-21T01:00:00","Price":1999},
+ {"SiteId":9005,"FuelId":3,"TransactionDateUtc":"2026-12-21T01:00:00","Price":2199},
+ {"SiteId":9006,"FuelId":5,"TransactionDateUtc":"2026-12-21T01:00:00","Price":1889}
+]}

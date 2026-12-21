@@ -1,7 +1,7 @@
 // Browser test with mocked Open Charge Map and geocoder. Run: node test/e2e.mjs
 // Needs: python3 (static server) and Playwright (pre-installed in the dev container).
 import { createRequire } from 'node:module';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { readFileSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -15,6 +15,8 @@ const osrm = readFileSync(path.join(root, 'test/fixture-osrm.json'), 'utf8');
 const shots = process.env.SHOTS || path.join(root, 'test/shots');
 const leafletDir = process.env.LEAFLET_DIR; // optional local copy of leaflet/dist when unpkg is unreachable
 mkdirSync(shots, { recursive: true });
+const qldOut = path.join(shots, 'fuel-qld.json');
+execFileSync('node', [path.join(root, 'scripts/build-qld-fuel.mjs'), qldOut], { env: { ...process.env, QLD_FUEL_FIXTURE_DIR: path.join(root, 'test/qld') } });
 
 const server = spawn('python3', ['-m', 'http.server', '8765', '--bind', '127.0.0.1'], { cwd: root, stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 800));
@@ -188,7 +190,64 @@ async function run(viewport, name) {
   await ctx.close();
 }
 
+async function runLive() {
+  const name = 'live';
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.route('**/data/fuel-qld.json', (r) => r.fulfill({ path: qldOut, contentType: 'application/json' }));
+  await page.route('https://api.openchargemap.io/**', (r) => r.fulfill({ contentType: 'application/json', body: new URL(r.request().url()).searchParams.get('polyline') ? ocmRoute : fixture }));
+  await page.route('https://router.project-osrm.org/**', (r) => r.fulfill({ contentType: 'application/json', body: osrm }));
+  await page.route('https://overpass-api.de/**', (r) => r.fulfill({ contentType: 'application/json', body: overpass }));
+  await page.route('https://nominatim.openstreetmap.org/**', (r) => {
+    const q = new URL(r.request().url()).searchParams.get('q') || '';
+    const hit = /sydney/i.test(q) ? { lat: '-33.87', lon: '151.21', display_name: 'Sydney, NSW' } : { lat: '-27.48', lon: '153.02', display_name: 'South Brisbane, QLD' };
+    return r.fulfill({ contentType: 'application/json', body: JSON.stringify([hit]) });
+  });
+  await page.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ status: 204, body: '' }));
+  await page.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ contentType: 'text/css', body: '' }));
+  if (leafletDir && existsSync(leafletDir)) await page.route('https://unpkg.com/leaflet@1.9.4/dist/**', (r) => r.fulfill({ path: path.join(leafletDir, path.basename(new URL(r.request().url()).pathname)) }));
+  await page.goto('http://127.0.0.1:8765/');
+  await page.waitForSelector('#liveRow:not([hidden])');
+  check(/QLD data updated just now/.test(await page.textContent('#liveAge')), `${name}: live strip shows data age`);
+  await page.fill('#place', 'South Brisbane');
+  await page.click('#searchForm button[type=submit]');
+  await page.waitForSelector('#list .row');
+  await page.waitForFunction(() => /live/.test(document.getElementById('fuelDate').textContent));
+  check((await page.inputValue('#p95')) === '1.979', `${name}: 95 auto-filled with live median (${await page.inputValue('#p95')})`);
+  check(/live median of 3 QLD stations within 5 km/.test(await page.textContent('#fuelDate')), `${name}: strip says where the price came from (${await page.textContent('#fuelDate')})`);
+  await page.click('.tabs button[data-view=fuel]');
+  const fnames = await page.$$eval('#fuelList .row h3', (h) => h.map((x) => x.textContent));
+  check(fnames.includes('TEST Live Ampol South Brisbane') && !fnames.includes('TEST Servo One'), `${name}: OSM duplicate of a QLD station merged (${fnames.join(', ')})`);
+  check(/Live ·/.test(await page.textContent('#fuelList .row[data-fuel="q9001"] .side')), `${name}: live tag with age on QLD station`);
+  check(/3 with live QLD prices/.test(await page.textContent('#fuelStatus')), `${name}: fuel status counts live stations`);
+  await page.selectOption('#fuelSort', 'cheap');
+  check((await page.textContent('#fuelList .row h3')) === 'TEST Live BP Woolloongabba', `${name}: cheapest-first sort`);
+  await page.selectOption('#autoStat', 'cheapest');
+  check((await page.inputValue('#p95')) === '1.919', `${name}: cheapest option fills 1.919`);
+  await page.click('#fuelList .row[data-fuel="q9001"]');
+  await page.waitForSelector('#detail[open]');
+  check(/Live prices/.test(await page.textContent('#dBody')) && /\$1\.979/.test(await page.textContent('#dBody')), `${name}: station sheet shows live price table`);
+  await page.screenshot({ path: `${shots}/live-detail.png` });
+  await page.click('#detail .close');
+  await page.screenshot({ path: `${shots}/live-fuel.png`, fullPage: true });
+  await page.fill('#p95', '2.10');
+  check(!(await page.isChecked('#autoFuel')), `${name}: typing a price turns auto-fill off`);
+  await page.click('label.chip:has(#autoFuel)');
+  await page.click('.tabs button[data-view=list]');
+  await page.click('.mode button[data-mode=route]');
+  await page.click('#routeForm button[type=submit]');
+  await page.waitForSelector('#trip:not([hidden])');
+  await page.waitForFunction(() => /along the route/.test(document.getElementById('fuelDate').textContent));
+  await page.click('.tabs button[data-view=fuel]');
+  check(/TEST Live Gold Coast/.test(await page.textContent('#fuelList')), `${name}: live QLD station found along the route`);
+  check(errors.length === 0, `${name}: no page errors ${errors.join(' | ')}`);
+  await ctx.close();
+}
+
 try {
+  await runLive();
   await run({ width: 390, height: 844 }, 'phone');
   await run({ width: 1200, height: 900 }, 'desktop');
 } finally {

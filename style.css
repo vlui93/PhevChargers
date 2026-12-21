@@ -27,7 +27,7 @@ label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mute
 .grades{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .grades .g{border:2px solid var(--line);border-radius:12px;padding:6px 8px 8px;display:flex;flex-direction:column;gap:4px}
 .grades .g.on{border-color:var(--acc);background:light-dark(#fde8f0,#3a0c20)}
-.grades .pp{padding:0 6px;text-align:center;-moz-appearance:textfield}
+.grades .pp{padding:0 2px;letter-spacing:-.2px;text-align:center;-moz-appearance:textfield}
 .grades .pp::-webkit-inner-spin-button,.grades .pp::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .grades .g label{color:var(--ink);cursor:pointer;min-height:36px;justify-content:center}
 .grades input[type=radio]{position:absolute;opacity:0;width:1px;height:1px}
@@ -116,3 +116,5 @@ dialog h3{font-size:17px;margin:18px 0 6px}
 .stops{margin:4px 0 8px;padding-left:22px}.stops li{margin:4px 0}
 .sect{font-size:15px;color:var(--mute);margin:10px 2px 0}
 @media (max-width:640px){.route{grid-template-columns:1fr auto}.route label:nth-of-type(2),.route label:nth-of-type(3),.route button[type=submit]{grid-column:1/-1}.route .swap{grid-row:1;grid-column:2}}
+.live{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}.live select{width:auto}.live .hint{margin:0}
+.fuelbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:4px}.fuelbar select{width:auto}

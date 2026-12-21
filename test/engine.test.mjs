@@ -122,3 +122,24 @@ test('route helpers', async () => {
   const stops = pickStops([{ alongKm: 10, saving: 5 }, { alongKm: 50, saving: 6 }, { alongKm: 300, saving: 2 }, { alongKm: 400, saving: -1 }], 3, 120);
   assert.deepEqual(stops.map((s) => s.alongKm), [50, 300]);
 });
+
+test('QLD fuel dataset builder', async () => {
+  const { buildDataset, gradeOf } = await import('../scripts/build-qld-fuel.mjs');
+  const { readFileSync } = await import('node:fs');
+  const raw = Object.fromEntries(['brands', 'fuels', 'sites', 'prices'].map((k) => [k, JSON.parse(readFileSync(new URL(`./qld/${k}.json`, import.meta.url)))]));
+  const d = buildDataset(raw, new Date('2026-12-21T01:30:00Z'));
+  assert.equal(gradeOf('Unleaded'), '91');
+  assert.equal(gradeOf('PULP 95/96 RON'), '95');
+  assert.equal(gradeOf('PULP 98 RON'), '98');
+  assert.equal(gradeOf('e10'), 'E10');
+  assert.equal(gradeOf('Premium Diesel'), null);
+  const ids = d.stations.map((s) => s.id);
+  assert.deepEqual(ids.sort(), ['q9001', 'q9002', 'q9003', 'q9006']); // bad coords and diesel-only dropped
+  const a = d.stations.find((s) => s.id === 'q9001');
+  assert.equal(a.b, 'Ampol');
+  assert.deepEqual(a.p['95'], [1.979, '2026-12-21T01:10:00']); // newest price wins
+  assert.equal(a.p['91'][0], 1.859);
+  const bp = d.stations.find((s) => s.id === 'q9002');
+  assert.equal(bp.p['98'], undefined); // 9999 = not sold
+  assert.equal(d.count, 4);
+});
