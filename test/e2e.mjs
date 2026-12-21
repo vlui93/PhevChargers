@@ -10,6 +10,8 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = readFileSync(path.join(root, 'test/fixture-ocm.json'), 'utf8');
 const overpass = readFileSync(path.join(root, 'test/fixture-overpass.json'), 'utf8');
+const ocmRoute = readFileSync(path.join(root, 'test/fixture-ocm-route.json'), 'utf8');
+const osrm = readFileSync(path.join(root, 'test/fixture-osrm.json'), 'utf8');
 const shots = process.env.SHOTS || path.join(root, 'test/shots');
 const leafletDir = process.env.LEAFLET_DIR; // optional local copy of leaflet/dist when unpkg is unreachable
 mkdirSync(shots, { recursive: true });
@@ -26,8 +28,20 @@ async function run(viewport, name) {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.route('https://api.openchargemap.io/**', (r) => r.fulfill({ contentType: 'application/json', body: fixture }));
-  await page.route('https://nominatim.openstreetmap.org/**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify([{ lat: '-27.48', lon: '153.02', display_name: 'South Brisbane, Brisbane City, QLD' }]) }));
+  let routeQuery = null;
+  await page.route('https://api.openchargemap.io/**', (r) => {
+    const u = new URL(r.request().url());
+    if (u.searchParams.get('polyline')) { routeQuery = u; return r.fulfill({ contentType: 'application/json', body: ocmRoute }); }
+    return r.fulfill({ contentType: 'application/json', body: fixture });
+  });
+  await page.route('https://router.project-osrm.org/**', (r) => r.fulfill({ contentType: 'application/json', body: osrm }));
+  await page.route('https://nominatim.openstreetmap.org/**', (r) => {
+    const q = new URL(r.request().url()).searchParams.get('q') || '';
+    const hit = /sydney/i.test(q) ? { lat: '-33.87', lon: '151.21', display_name: 'Sydney, New South Wales' }
+      : /^brisbane/i.test(q) ? { lat: '-27.48', lon: '153.02', display_name: 'Brisbane, Queensland' }
+      : { lat: '-27.48', lon: '153.02', display_name: 'South Brisbane, Brisbane City, QLD' };
+    return r.fulfill({ contentType: 'application/json', body: JSON.stringify([hit]) });
+  });
   await page.route('https://overpass-api.de/**', (r) => r.fulfill({ contentType: 'application/json', body: overpass }));
   await page.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ status: 204, body: '' }));
   await page.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ contentType: 'text/css', body: '' }));
@@ -139,6 +153,36 @@ async function run(viewport, name) {
   check(p5 === '35', `${name}: user price override applied (${p5}c)`);
   const tag = await page.textContent('.row[data-id="5"] .tags');
   check(!/unknown/i.test(tag), `${name}: unknown tag cleared after override`);
+
+  // route corridor mode
+  await page.click('.mode button[data-mode=route]');
+  check(await page.isVisible('#routeForm') && !(await page.isVisible('#searchForm')), `${name}: route form replaces place search`);
+  check((await page.inputValue('#rFrom')) === 'Sydney NSW' && (await page.inputValue('#rTo')) === 'Brisbane QLD', `${name}: route defaults to Sydney → Brisbane`);
+  await page.click('#routeForm button[type=submit]');
+  await page.waitForSelector('#trip:not([hidden])');
+  await page.waitForSelector('#list .row');
+  check(routeQuery && routeQuery.searchParams.get('distance') === '6' && routeQuery.searchParams.get('polyline').length > 10, `${name}: OCM queried along the route polyline`);
+  const rnames = await page.$$eval('#list .row h3', (h) => h.map((x) => x.textContent));
+  check(!rnames.includes('TEST Inland far away'), `${name}: site 100+ km off route dropped`);
+  check(rnames.join('|') === 'TEST Newcastle ultra|TEST Port Macquarie free AC|TEST Coffs DC|TEST Ballina AC|TEST Gold Coast Supercharger', `${name}: rows in driving order (${rnames.join(', ')})`);
+  const sects = await page.$$eval('#list h3.sect', (h) => h.length);
+  check(sects >= 4, `${name}: 100 km section headers (${sects})`);
+  const sub = await page.textContent('.row[data-id="102"] .sub');
+  check(/km from Sydney · \d+\.\d km off route/.test(sub), `${name}: row shows km along and off route (${sub})`);
+  const trip = await page.textContent('#trip');
+  check(/Sydney → Brisbane/.test(trip) && /917 km/.test(trip) && /10 h 0 min/.test(trip), `${name}: trip summary shows distance and time`);
+  check(/Port Macquarie free AC/.test(trip) && /Ballina AC/.test(trip) && !/Newcastle/.test(trip), `${name}: best value stops are the ones that beat petrol`);
+  check(/Best value stop/.test(await page.textContent('.row[data-id="102"] .tags')), `${name}: best stop tagged in list`);
+  await page.screenshot({ path: `${shots}/${name}-route.png`, fullPage: true });
+  await page.click('.tabs button[data-view=map]');
+  await page.waitForTimeout(400);
+  check((await page.$$eval('#map path.routeline', (p) => p.length)) === 1, `${name}: route line drawn on map`);
+  await page.click('.tabs button[data-view=fuel]');
+  await page.waitForSelector('#fuelList .row');
+  check(/in driving order/.test(await page.textContent('#fuelStatus')), `${name}: fuel tab lists stations along the route`);
+  await page.click('.tabs button[data-view=list]');
+  await page.click('.mode button[data-mode=place]');
+  check(!(await page.isVisible('#trip')), `${name}: switching back to place mode hides trip`);
 
   check(errors.length === 0, `${name}: no page errors ${errors.join(' | ')}`);
   await ctx.close();

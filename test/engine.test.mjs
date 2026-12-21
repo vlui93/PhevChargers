@@ -109,3 +109,16 @@ test('haversine', async () => {
   const d = haversineKm(-27.4698, 153.0251, -33.8688, 151.2093); // Brisbane to Sydney
   assert.ok(d > 720 && d < 740, `got ${d}`);
 });
+
+test('route helpers', async () => {
+  const { encodePolyline, thin, projectOnRoute, pickStops } = await import('../js/route.js');
+  // Google's documented example
+  assert.equal(encodePolyline([{ lat: 38.5, lng: -120.2 }, { lat: 40.7, lng: -120.95 }, { lat: 43.252, lng: -126.453 }]), '_p~iF~ps|U_ulLnnqC_mqNvxq`@');
+  const line = thin([{ lat: -27.0, lng: 153.0 }, { lat: -27.0, lng: 153.0005 }, { lat: -27.0, lng: 153.1 }, { lat: -27.0, lng: 153.2 }], 0.5);
+  assert.equal(line.length, 3); // the 50 m step is dropped
+  assert.ok(Math.abs(line[2].km - 19.8) < 0.3, `got ${line[2].km}`);
+  const p = projectOnRoute(line, -27.02, 153.1); // ~2.2 km south of the 10 km mark
+  assert.ok(Math.abs(p.alongKm - 9.9) < 0.3 && Math.abs(p.offKm - 2.2) < 0.2, JSON.stringify(p));
+  const stops = pickStops([{ alongKm: 10, saving: 5 }, { alongKm: 50, saving: 6 }, { alongKm: 300, saving: 2 }, { alongKm: 400, saving: -1 }], 3, 120);
+  assert.deepEqual(stops.map((s) => s.alongKm), [50, 300]);
+});

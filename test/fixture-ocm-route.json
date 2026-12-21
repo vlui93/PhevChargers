@@ -1,0 +1,182 @@
+[
+ {
+  "ID": 101,
+  "UsageCost": "",
+  "UsageType": {
+   "Title": "Public"
+  },
+  "StatusType": {
+   "IsOperational": true,
+   "Title": "Operational"
+  },
+  "NumberOfPoints": 2,
+  "OperatorInfo": {
+   "Title": "Evie Networks"
+  },
+  "AddressInfo": {
+   "Title": "TEST Newcastle ultra",
+   "Town": "NSW",
+   "StateOrProvince": "NSW",
+   "Latitude": -32.93,
+   "Longitude": 151.76
+  },
+  "Connections": [
+   {
+    "ConnectionTypeID": 33,
+    "CurrentTypeID": 30,
+    "PowerKW": 350,
+    "Quantity": 2
+   }
+  ]
+ },
+ {
+  "ID": 102,
+  "UsageCost": "Free",
+  "UsageType": {
+   "Title": "Public"
+  },
+  "StatusType": {
+   "IsOperational": true,
+   "Title": "Operational"
+  },
+  "NumberOfPoints": 2,
+  "OperatorInfo": {
+   "Title": "(Business Owner at Location)"
+  },
+  "AddressInfo": {
+   "Title": "TEST Port Macquarie free AC",
+   "Town": "NSW",
+   "StateOrProvince": "NSW",
+   "Latitude": -31.43,
+   "Longitude": 152.915
+  },
+  "Connections": [
+   {
+    "ConnectionTypeID": 25,
+    "CurrentTypeID": 20,
+    "PowerKW": 22,
+    "Quantity": 2
+   }
+  ]
+ },
+ {
+  "ID": 103,
+  "UsageCost": "",
+  "UsageType": {
+   "Title": "Public"
+  },
+  "StatusType": {
+   "IsOperational": true,
+   "Title": "Operational"
+  },
+  "NumberOfPoints": 2,
+  "OperatorInfo": {
+   "Title": "NRMA"
+  },
+  "AddressInfo": {
+   "Title": "TEST Coffs DC",
+   "Town": "NSW",
+   "StateOrProvince": "NSW",
+   "Latitude": -30.3,
+   "Longitude": 153.115
+  },
+  "Connections": [
+   {
+    "ConnectionTypeID": 33,
+    "CurrentTypeID": 30,
+    "PowerKW": 50,
+    "Quantity": 2
+   }
+  ]
+ },
+ {
+  "ID": 104,
+  "UsageCost": "$0.30/kWh",
+  "UsageType": {
+   "Title": "Public"
+  },
+  "StatusType": {
+   "IsOperational": true,
+   "Title": "Operational"
+  },
+  "NumberOfPoints": 2,
+  "OperatorInfo": {
+   "Title": "Other Network"
+  },
+  "AddressInfo": {
+   "Title": "TEST Ballina AC",
+   "Town": "NSW",
+   "StateOrProvince": "NSW",
+   "Latitude": -28.872,
+   "Longitude": 153.562
+  },
+  "Connections": [
+   {
+    "ConnectionTypeID": 25,
+    "CurrentTypeID": 20,
+    "PowerKW": 22,
+    "Quantity": 2
+   }
+  ]
+ },
+ {
+  "ID": 105,
+  "UsageCost": "Free",
+  "UsageType": {
+   "Title": "Public"
+  },
+  "StatusType": {
+   "IsOperational": true,
+   "Title": "Operational"
+  },
+  "NumberOfPoints": 2,
+  "OperatorInfo": {
+   "Title": "Other Network"
+  },
+  "AddressInfo": {
+   "Title": "TEST Inland far away",
+   "Town": "NSW",
+   "StateOrProvince": "NSW",
+   "Latitude": -30.0,
+   "Longitude": 151.0
+  },
+  "Connections": [
+   {
+    "ConnectionTypeID": 25,
+    "CurrentTypeID": 20,
+    "PowerKW": 22,
+    "Quantity": 2
+   }
+  ]
+ },
+ {
+  "ID": 106,
+  "UsageCost": "",
+  "UsageType": {
+   "Title": "Public"
+  },
+  "StatusType": {
+   "IsOperational": true,
+   "Title": "Operational"
+  },
+  "NumberOfPoints": 8,
+  "OperatorInfo": {
+   "Title": "Tesla Motors (Worldwide)"
+  },
+  "AddressInfo": {
+   "Title": "TEST Gold Coast Supercharger",
+   "Town": "NSW",
+   "StateOrProvince": "NSW",
+   "Latitude": -28.0,
+   "Longitude": 153.432
+  },
+  "Connections": [
+   {
+    "ConnectionTypeID": 33,
+    "CurrentTypeID": 30,
+    "PowerKW": 250,
+    "Quantity": 8
+   }
+  ]
+ }
+]

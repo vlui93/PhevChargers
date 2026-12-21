@@ -109,3 +109,10 @@ dialog h3{font-size:17px;margin:18px 0 6px}
 .price.fuel{background:light-dark(#e8ecf7,#1a2752);color:var(--ink)}.price.fuel b{font-size:20px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 #fuelView>.chip{display:inline-flex;margin-bottom:4px}
+.mode{margin-bottom:10px;width:fit-content}
+.route{display:grid;grid-template-columns:1fr auto 1fr 170px auto;gap:8px;align-items:end;margin-bottom:12px}
+.swap{font-size:20px;padding:0 12px}
+.trip h2{font-size:20px}.trip p{margin:6px 0}.trip .big{font-size:18px}
+.stops{margin:4px 0 8px;padding-left:22px}.stops li{margin:4px 0}
+.sect{font-size:15px;color:var(--mute);margin:10px 2px 0}
+@media (max-width:640px){.route{grid-template-columns:1fr auto}.route label:nth-of-type(2),.route label:nth-of-type(3),.route button[type=submit]{grid-column:1/-1}.route .swap{grid-row:1;grid-column:2}}

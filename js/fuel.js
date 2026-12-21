@@ -16,12 +16,27 @@ export async function fetchFuelStations({ lat, lng, radiusKm }) {
   const cache = readCache();
   if (cache[ck] && Date.now() - cache[ck].t < CACHE_MS) return cache[ck].stations.map((s) => ({ ...s, distanceKm: haversineKm(lat, lng, s.lat, s.lng) }));
   const q = `[out:json][timeout:25];(node["amenity"="fuel"](around:${r},${lat},${lng});way["amenity"="fuel"](around:${r},${lat},${lng}););out center tags;`;
-  const res = await fetch(OVERPASS + '?data=' + encodeURIComponent(q));
-  if (!res.ok) throw new Error('Fuel station lookup returned ' + res.status);
-  const stations = ((await res.json()).elements || []).map(normaliseFuel).filter(Boolean);
+  const stations = await overpass(q);
   const entries = Object.entries(cache).sort((a, b) => b[1].t - a[1].t).slice(0, 5);
   writeCache(Object.fromEntries([...entries, [ck, { t: Date.now(), stations }]]));
   return stations.map((s) => ({ ...s, distanceKm: haversineKm(lat, lng, s.lat, s.lng) }));
+}
+
+async function overpass(q) {
+  const res = await fetch(OVERPASS, {
+    method: 'POST', body: 'data=' + encodeURIComponent(q),
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+  });
+  if (!res.ok) throw new Error('Fuel station lookup returned ' + res.status);
+  return ((await res.json()).elements || []).map(normaliseFuel).filter(Boolean);
+}
+
+// Fuel stations within corridorKm (capped at 5) of a route given as [{lat,lng}].
+export async function fetchFuelAlongRoute({ points, corridorKm }) {
+  const r = Math.min(corridorKm, 5) * 1000;
+  const line = points.map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join(',');
+  const q = `[out:json][timeout:90];(node["amenity"="fuel"](around:${r},${line});way["amenity"="fuel"](around:${r},${line}););out center tags;`;
+  return overpass(q);
 }
 
 export function normaliseFuel(e) {

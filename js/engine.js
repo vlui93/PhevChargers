@@ -138,6 +138,7 @@ export const SORTS = {
   time: { label: 'Fastest to target', key: (r) => r.minutes },
   distance: { label: 'Nearest', key: (r) => r.distanceKm },
   value: { label: 'Best value (cost + your time)', key: (r) => r.valueScore },
+  along: { label: 'Order along the route', key: (r) => r.alongKm },
 };
 
 export function sortRows(rows, sortKey) {

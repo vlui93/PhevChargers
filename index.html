@@ -44,6 +44,18 @@
     </select></label>
   </section>
 
+  <div class="tabs mode" role="group" aria-label="Search mode">
+    <button type="button" data-mode="place">Near a place</button>
+    <button type="button" data-mode="route">Along a route</button>
+  </div>
+  <form id="routeForm" class="route" hidden>
+    <label>From<input id="rFrom" type="text" autocomplete="off" placeholder="Sydney NSW"></label>
+    <button id="rSwap" class="btn ghost swap" type="button" aria-label="Swap from and to">⇅</button>
+    <label>To<input id="rTo" type="text" autocomplete="off" placeholder="Brisbane QLD"></label>
+    <label>Within<select id="corridor"><option value="1">1 km of route</option><option value="2">2 km of route</option><option value="5">5 km of route</option><option value="10">10 km of route</option><option value="20">20 km of route</option></select></label>
+    <button class="btn primary" type="submit">Plan route</button>
+  </form>
+  <section id="trip" class="card trip" hidden></section>
   <form id="searchForm" class="search" role="search">
     <input id="place" type="search" placeholder="Suburb or address, e.g. South Brisbane" autocomplete="off" aria-label="Suburb or address">
     <button class="btn primary" type="submit">Search</button>
@@ -120,7 +132,7 @@
 </main>
 
 <footer class="wrap foot">
-  <p>Charger data © <a href="https://openchargemap.org" target="_blank" rel="noopener">Open Charge Map</a> contributors. Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, including fuel station locations. Network prices are indicative unless marked official or verified by you. Check the operator’s app before plugging in.</p>
+  <p>Charger data © <a href="https://openchargemap.org" target="_blank" rel="noopener">Open Charge Map</a> contributors. Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, including fuel station locations. Routes by <a href="https://project-osrm.org" target="_blank" rel="noopener">OSRM</a>. Network prices are indicative unless marked official or verified by you. Check the operator’s app before plugging in.</p>
 </footer>
 
 <dialog id="detail"><button class="close btn ghost" type="button" aria-label="Close">Close</button><div id="dBody"></div></dialog>

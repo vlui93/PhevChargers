@@ -2,8 +2,9 @@ import {
   GRADES, PLUG_NAMES, BAND_NAMES, SORTS, BRAND_NAMES, speedBand, evaluate, breakEven, parseUsageCost, sortRows, brandInfo,
 } from './engine.js';
 import { VEHICLES, networkTariff } from './data.js';
-import { fetchChargers, geocode } from './ocm.js';
-import { fetchFuelStations } from './fuel.js';
+import { fetchChargers, fetchChargersAlongRoute, geocode } from './ocm.js';
+import { fetchFuelStations, fetchFuelAlongRoute } from './fuel.js';
+import { fetchRoute, thin, encodePolyline, projectOnRoute, pickStops } from './route.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -30,6 +31,8 @@ const DEFAULTS = {
   ownedBrands: ['Toyota'],
   mapLayers: { chargers: true, fuel: true },
   fuelOnlyMyGrade: false,
+  mode: 'place',
+  route: { from: 'Sydney NSW', to: 'Brisbane QLD', corridorKm: 5, planned: false },
   sort: 'saving', view: 'list', radiusKm: 10, lastPlace: '',
 };
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ? v : d; } catch { return d; } };
@@ -45,6 +48,7 @@ let rows = [];
 let map = null, markerLayer = null;
 let fuelStations = [], fuelStatus = '';
 let hiddenBrand = 0;
+let routeInfo = null, stopIds = new Set();
 
 // ---------- pricing ----------
 function priceFor(site, conn) {
@@ -102,14 +106,15 @@ function buildRows() {
     if (f.operator && site.operator !== f.operator) continue;
     const opts = options(site);
     if (!opts.length) continue;
-    const sorted = sortRows(opts.map((o) => ({ ...o, distanceKm: site.distanceKm })), S.sort);
+    const sorted = sortRows(opts.map((o) => ({ ...o, distanceKm: site.distanceKm, alongKm: site.alongKm })), S.sort === 'along' ? 'saving' : S.sort);
     let best = sorted[0];
     if (f.batteryFriendly) best = sorted.find((o) => o.conn.current === 'AC' && o.cost != null) || best;
     const bestAC = sortRows(sorted.filter((o) => o.conn.current === 'AC'), S.sort)[0] || null;
     const bestDC = sortRows(sorted.filter((o) => o.conn.current === 'DC'), S.sort)[0] || null;
-    rows.push({ site, opts: sorted, best, bestAC, bestDC, ...best, distanceKm: site.distanceKm });
+    rows.push({ site, opts: sorted, best, bestAC, bestDC, ...best, distanceKm: site.distanceKm, alongKm: site.alongKm });
   }
   rows = sortRows(rows, S.sort);
+  stopIds = new Set(routeInfo ? pickStops(rows).map((r) => r.site.id) : []);
   if (f.batteryFriendly) rows.sort((a, b) => (a.best.conn.current === 'AC' ? 0 : 1) - (b.best.conn.current === 'AC' ? 0 : 1));
 }
 
@@ -130,6 +135,7 @@ function badges(site, o) {
   if (o.price.confidence !== 'user' && o.price.confidence !== 'official') b.push([cl, ct]);
   if (o.price.tariff && o.price.tariff.perMin) b.push(['Per-minute pricing', 'mid']);
   if (o.idle > 0) b.push([`Idle fee ${money(o.idle)}`, 'bad']);
+  if (stopIds.has(site.id)) b.push(['Best value stop', 'good']);
   if (site._brand) b.push(site._brand.locked ? [site._brand.note, 'bad'] : site._brand.brand === 'Tesla' ? ['Tesla app', 'mid'] : [`${site._brand.brand} site`, 'mid']);
   if (site.points <= 1) b.push(['Single plug', 'mid']);
   if (o.limitedByStay) b.push(['Won’t reach target in your stay', 'mid']);
@@ -141,6 +147,11 @@ function powerLine(o) {
   return `${o.conn.current} ${PLUG_NAMES[o.conn.type]} ${rated} → ${Math.round(o.kw)} kW for you`;
 }
 
+function where(x) {
+  if (routeInfo && x.alongKm != null) return `${Math.round(x.alongKm)} km from ${esc(routeInfo.fromLabel)} · ${x.offKm.toFixed(1)} km off route`;
+  return x.distanceKm != null ? x.distanceKm.toFixed(1) + ' km' : '';
+}
+
 function rowHtml(r, o = r.best) {
   const s = r.site;
   const cls = o.cheaperThanPetrol == null ? 'unk' : o.cheaperThanPetrol ? 'good' : 'bad';
@@ -148,7 +159,7 @@ function rowHtml(r, o = r.best) {
     <div class="price ${cls}"><b>${o.cPerKwh == null ? '?' : Math.round(o.cPerKwh)}</b><span>c/kWh</span></div>
     <div class="main">
       <h3>${esc(s.name)}</h3>
-      <p class="sub">${esc(s.operator)} · ${s.distanceKm != null ? s.distanceKm.toFixed(1) + ' km' : ''}</p>
+      <p class="sub">${esc(s.operator)} · ${where(s)}</p>
       <p class="pw">${esc(powerLine(o))} · ${o.qty} plug${o.qty > 1 ? 's' : ''}</p>
       <p class="tags">${badges(s, o)}</p>
     </div>
@@ -176,18 +187,48 @@ function renderResults() {
   if (!sites.length) {
     $('status').textContent = center ? 'No chargers found here.' : 'Search a suburb or tap Near me.';
   } else {
-    $('status').textContent = `${n} site${n === 1 ? '' : 's'} match · ${sites.length} within ${S.radiusKm} km` + (center && center.label ? ` of ${center.label}` : '') +
+    $('status').textContent = `${n} site${n === 1 ? '' : 's'} match · ${sites.length} within ` +
+      (routeInfo ? `${S.route.corridorKm} km of the route` : `${S.radiusKm} km` + (center && center.label ? ` of ${center.label}` : '')) +
       (hiddenBrand ? ` · ${hiddenBrand} brand-only hidden` : '');
   }
-  $('list').innerHTML = rows.map((r) => rowHtml(r)).join('') || (sites.length ? '<p class="empty">Nothing matches these filters. Loosen them in Filters.</p>' : '');
+  let sect = -1;
+  const withSections = (r) => {
+    if (!routeInfo || S.sort !== 'along') return rowHtml(r);
+    const b = Math.floor(r.alongKm / 100);
+    const h = b !== sect ? `<h3 class="sect">${b * 100}–${b * 100 + 100} km</h3>` : '';
+    sect = b;
+    return h + rowHtml(r);
+  };
+  $('list').innerHTML = rows.map(withSections).join('') || (sites.length ? '<p class="empty">Nothing matches these filters. Loosen them in Filters.</p>' : '');
   const col = (cur) => sortRows(rows.filter((r) => (cur === 'AC' ? r.bestAC : r.bestDC)).map((r) => ({ ...r, ...(cur === 'AC' ? r.bestAC : r.bestDC) })), S.sort);
   $('colAC').innerHTML = col('AC').map((r) => rowHtml(r, cur(r, 'AC'))).join('') || '<p class="empty">No AC options</p>';
   $('colDC').innerHTML = col('DC').map((r) => rowHtml(r, cur(r, 'DC'))).join('') || '<p class="empty">No DC options</p>';
   renderFuelList();
+  renderTrip();
   if (S.view === 'map') drawMap();
   renderOperators();
 }
 const cur = (r, k) => (k === 'AC' ? r.bestAC : r.bestDC);
+
+function renderTrip() {
+  const el = $('trip');
+  if (!routeInfo || S.mode !== 'route') { el.hidden = true; return; }
+  el.hidden = false;
+  const v = S.vehicle, g = S.fuel.grade, px = S.fuel.prices[g];
+  const h = Math.floor(routeInfo.minutes / 60), m = Math.round(routeInfo.minutes % 60);
+  const evKm = (v.usableKwh * (S.plan.from / 100)) / v.evKwhPer100 * 100;
+  const fullKm = v.usableKwh / v.evKwhPer100 * 100;
+  const petrol = px ? Math.max(0, routeInfo.km - evKm) / 100 * v.petrolLPer100 * px : null;
+  const stops = rows.filter((r) => stopIds.has(r.site.id)).sort((a, b) => a.alongKm - b.alongKm);
+  const saved = stops.reduce((t, r) => t + r.saving, 0);
+  el.innerHTML = `<h2>${esc(routeInfo.fromLabel)} → ${esc(routeInfo.toLabel)}</h2>
+    <p class="big"><b>${Math.round(routeInfo.km)} km</b> · about ${h} h ${m} min driving</p>
+    <p>On hybrid after your ${S.plan.from}% battery runs out, the trip uses about <b>${money(petrol)}</b> of ${esc(g)}. A ${S.plan.from}→${S.plan.to}% charge adds about ${Math.round(fullKm * (S.plan.to - S.plan.from) / 100)} km of EV driving.</p>
+    ${stops.length ? `<p>Best value stops, at least 120 km apart:</p><ol class="stops">${stops.map((r) => `<li><a href="#" data-stop="${r.site.id}">${esc(r.site.name)}</a> · ${Math.round(r.alongKm)} km · ${Math.round(r.cPerKwh)}c/kWh · saves ${money(r.saving)}</li>`).join('')}</ol>
+      <p>${stops.length === 1 ? 'Charging there' : stops.length === 2 ? 'Charging at both' : `Charging at all ${stops.length}`} saves about <b>${money(saved)}</b> against running on ${esc(g)}. You don’t have to stop to charge. Use these where you’d stop for a break anyway.</p>`
+    : `<p>No charger on this route beats ${esc(g)} at your prices, so driving on hybrid is cheapest. Free and cheap AC stops show up as soon as they beat petrol.</p>`}`;
+  el.querySelectorAll('[data-stop]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); openDetail(a.dataset.stop); }));
+}
 
 function renderOperators() {
   const ops = [...new Set(sites.map((s) => s.operator))].sort();
@@ -208,6 +249,10 @@ function drawMap() {
   }
   markerLayer.clearLayers();
   const pts = [];
+  if (routeInfo) {
+    const line = routeInfo.points.map((p) => [p.lat, p.lng]);
+    L.polyline(line, { color: '#1d2bd8', weight: 5, opacity: 0.7, className: 'routeline' }).addTo(markerLayer);
+  }
   if (center) { L.circleMarker([center.lat, center.lng], { radius: 6, color: '#1d2bd8', fillOpacity: 1 }).addTo(markerLayer).bindTooltip('You / search point'); pts.push([center.lat, center.lng]); }
   if (S.mapLayers.chargers) for (const r of rows) {
     const o = r.best;
@@ -224,7 +269,8 @@ function drawMap() {
     m.on('click', () => openFuelDetail(f.id));
     pts.push([f.lat, f.lng]);
   }
-  setTimeout(() => { map.invalidateSize(); if (pts.length) map.fitBounds(pts, { padding: [24, 24], maxZoom: 15 }); }, 50);
+  const fit = routeInfo ? routeInfo.points.map((p) => [p.lat, p.lng]) : pts;
+  setTimeout(() => { map.invalidateSize(); if (fit.length) map.fitBounds(fit, { padding: [24, 24], maxZoom: 15 }); }, 50);
 }
 
 // ---------- fuel stations ----------
@@ -234,7 +280,7 @@ function visibleFuel() {
   return fuelStations
     .filter((f) => !S.fuelOnlyMyGrade || f.grades[g] !== false)
     .filter((f) => !S.fuelOnlyMyGrade || f.grades[g] === true || stationPrice(f))
-    .sort((a, b) => a.distanceKm - b.distanceKm);
+    .sort((a, b) => (routeInfo ? a.alongKm - b.alongKm : a.distanceKm - b.distanceKm));
 }
 function gradesText(f) {
   const yes = GRADES.filter((g) => f.grades[g] === true);
@@ -252,7 +298,7 @@ function fuelRowHtml(f) {
     <div class="price fuel"><b>${px ? px.toFixed(2) : '?'}</b><span>${esc(g)} $/L</span></div>
     <div class="main">
       <h3>${esc(f.name)}</h3>
-      <p class="sub">${esc(f.brand && f.brand !== f.name ? f.brand + ' · ' : '')}${f.distanceKm.toFixed(1)} km${f.address ? ' · ' + esc(f.address) : ''}</p>
+      <p class="sub">${esc(f.brand && f.brand !== f.name ? f.brand + ' · ' : '')}${where(f)}${f.address ? ' · ' + esc(f.address) : ''}</p>
       <p class="pw">${esc(gradesText(f))}</p>
       ${be ? `<p class="sub">${be}</p>` : ''}
     </div>
@@ -261,8 +307,9 @@ function fuelRowHtml(f) {
 }
 function renderFuelList() {
   const list = visibleFuel();
-  $('fuelStatus').textContent = fuelStatus || (center ? `${list.length} fuel station${list.length === 1 ? '' : 's'} within ${Math.min(S.radiusKm, 20)} km, nearest first` : 'Search a suburb or tap Near me.');
-  $('fuelList').innerHTML = list.map(fuelRowHtml).join('') || (center && !fuelStatus ? '<p class="empty">No fuel stations found.</p>' : '');
+  $('fuelStatus').textContent = fuelStatus || (routeInfo ? `${list.length} fuel station${list.length === 1 ? '' : 's'} within ${Math.min(S.route.corridorKm, 5)} km of the route, in driving order`
+    : center ? `${list.length} fuel station${list.length === 1 ? '' : 's'} within ${Math.min(S.radiusKm, 20)} km, nearest first` : 'Search a suburb or tap Near me.');
+  $('fuelList').innerHTML = list.map(fuelRowHtml).join('') || ((center || routeInfo) && !fuelStatus ? '<p class="empty">No fuel stations found.</p>' : '');
 }
 function openFuelDetail(id) {
   const f = fuelStations.find((x) => x.id === id);
@@ -390,8 +437,73 @@ async function loadFuel(pos) {
   if (S.view === 'map') drawMap();
 }
 
+const annotate = (x) => { const p = projectOnRoute(routeInfo.points, x.lat, x.lng); x.alongKm = p.alongKm; x.offKm = p.offKm; x.distanceKm = p.offKm; return x; };
+
+async function planRoute() {
+  const from = $('rFrom').value.trim(), to = $('rTo').value.trim();
+  if (!from || !to) return;
+  S.route.from = from; S.route.to = to; S.route.planned = true; save();
+  center = null; sites = []; fuelStations = []; routeInfo = null;
+  try {
+    $('status').textContent = 'Finding ' + from + '…';
+    const a = await geocode(from);
+    $('status').textContent = 'Finding ' + to + '…';
+    const b = await geocode(to);
+    $('status').textContent = 'Working out the route…';
+    const r = await fetchRoute(a, b);
+    routeInfo = { ...r, fromLabel: a.label.split(',')[0], toLabel: b.label.split(',')[0] };
+  } catch (e) { render(); $('status').textContent = e.message; return; }
+  loadFuelRoute();
+  await loadRouteChargers();
+}
+
+async function loadRouteChargers() {
+  const corridor = S.route.corridorKm;
+  // keep the encoded route short enough for a GET request
+  let step = 2, poly = encodePolyline(thin(routeInfo.points, step));
+  while (poly.length > 1800 && step < 40) { step *= 1.5; poly = encodePolyline(thin(routeInfo.points, step)); }
+  $('status').textContent = 'Loading chargers along the route…';
+  try {
+    const { sites: s, cached } = await fetchChargersAlongRoute({ polyline: poly, corridorKm: corridor + 1, key: S.ocmKey });
+    sites = s.map(annotate).filter((x) => x.offKm <= corridor);
+    if (S.sort !== 'along' && !S.route.sortChosen) { S.sort = 'along'; $('sort').value = 'along'; }
+    render();
+    if (cached) $('status').textContent += ' (cached, under 24 h old)';
+  } catch (e) {
+    sites = [];
+    render();
+    $('status').textContent = e.message === 'OCM_KEY' ? 'Open Charge Map needs an API key. Add your free key in Settings.' : 'Could not load chargers: ' + e.message;
+    if (e.message === 'OCM_KEY') openSettings();
+  }
+}
+
+async function loadFuelRoute() {
+  fuelStatus = 'Loading fuel stations along the route…';
+  renderFuelList();
+  try {
+    fuelStations = (await fetchFuelAlongRoute({ points: thin(routeInfo.points, 2), corridorKm: S.route.corridorKm })).map(annotate).filter((x) => x.offKm <= Math.min(S.route.corridorKm, 5));
+    fuelStatus = '';
+  } catch (e) { fuelStations = []; fuelStatus = 'Could not load fuel stations: ' + e.message; }
+  renderFuelList();
+  if (S.view === 'map') drawMap();
+}
+
+function setMode(m) {
+  S.mode = m; save();
+  document.querySelectorAll('.mode button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === m));
+  $('searchForm').hidden = m !== 'place';
+  $('routeForm').hidden = m !== 'route';
+  const keep = $('sort').value;
+  $('sort').innerHTML = Object.entries(SORTS).filter(([k]) => m === 'route' || k !== 'along').map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
+  if (m !== 'route' && S.sort === 'along') S.sort = 'saving';
+  $('sort').value = S.sort || keep;
+  if (m === 'place' && routeInfo) { routeInfo = null; sites = []; fuelStations = []; render(); }
+  if (m === 'route' && !routeInfo) { center = null; sites = []; fuelStations = []; render(); }
+}
+
 async function search(pos) {
   center = pos;
+  routeInfo = null;
   loadFuel(pos);
   $('status').textContent = 'Loading chargers…';
   try {
@@ -469,6 +581,12 @@ function bind() {
   $('near').onclick = nearMe;
   $('radius').value = S.radiusKm;
   $('radius').onchange = () => { S.radiusKm = +$('radius').value; save(); if (center) search(center); };
+  // route mode
+  $('rFrom').value = S.route.from; $('rTo').value = S.route.to; $('corridor').value = S.route.corridorKm;
+  $('routeForm').onsubmit = (e) => { e.preventDefault(); planRoute(); };
+  $('rSwap').onclick = () => { const a = $('rFrom').value; $('rFrom').value = $('rTo').value; $('rTo').value = a; };
+  $('corridor').onchange = () => { S.route.corridorKm = +$('corridor').value; save(); if (routeInfo) { loadFuelRoute(); loadRouteChargers(); } };
+  document.querySelectorAll('.mode button').forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
   // filters
   const F = S.filters;
   document.querySelectorAll('[name=plug]').forEach((el) => {
@@ -495,16 +613,17 @@ function bind() {
   // sort and view
   $('sort').innerHTML = Object.entries(SORTS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
   $('sort').value = S.sort;
-  $('sort').onchange = () => { S.sort = $('sort').value; save(); renderResults(); };
+  $('sort').onchange = () => { S.sort = $('sort').value; if (S.mode === 'route') S.route.sortChosen = true; save(); renderResults(); };
   const setView = (v) => {
     S.view = v; save();
-    document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === v));
+    document.querySelectorAll('.tabs:not(.mode) button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === v));
     $('list').hidden = v !== 'list'; $('split').hidden = v !== 'split'; $('mapWrap').hidden = v !== 'map'; $('fuelView').hidden = v !== 'fuel';
     $('status').hidden = v === 'fuel'; $('sort').hidden = v === 'fuel';
     if (v === 'map') drawMap();
   };
-  document.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => setView(b.dataset.view)));
+  document.querySelectorAll('.tabs:not(.mode) button').forEach((b) => (b.onclick = () => setView(b.dataset.view)));
   setView(S.view);
+  setMode(S.mode);
   $('layChargers').checked = S.mapLayers.chargers; $('layFuel').checked = S.mapLayers.fuel;
   $('layChargers').onchange = () => { S.mapLayers.chargers = $('layChargers').checked; save(); drawMap(); };
   $('layFuel').onchange = () => { S.mapLayers.fuel = $('layFuel').checked; save(); drawMap(); };
@@ -534,4 +653,5 @@ function bind() {
 
 bind();
 render();
-if (S.lastPlace && S.ocmKey) searchPlace();
+if (S.mode === 'route' && S.route.planned && S.ocmKey) planRoute();
+else if (S.mode === 'place' && S.lastPlace && S.ocmKey) searchPlace();

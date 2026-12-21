@@ -33,6 +33,25 @@ export async function fetchChargers({ lat, lng, radiusKm, key }) {
   return { sites, cached: false };
 }
 
+// Chargers within corridorKm of an encoded polyline (OCM's "polyline" search, one request).
+export async function fetchChargersAlongRoute({ polyline, corridorKm, key }) {
+  const ck = 'route:' + corridorKm + ':' + polyline.length + ':' + polyline.slice(0, 40) + polyline.slice(-40);
+  const cache = readCache();
+  if (cache[ck] && Date.now() - cache[ck].t < CACHE_MS) return { sites: cache[ck].sites, cached: true };
+  const q = new URLSearchParams({
+    output: 'json', countrycode: 'AU', polyline, distance: corridorKm, distanceunit: 'KM',
+    maxresults: 1500, compact: 'false', verbose: 'false',
+  });
+  if (key) q.set('key', key);
+  const res = await fetch(API + '?' + q, { headers: { Accept: 'application/json' } });
+  if (res.status === 401 || res.status === 403) throw new Error('OCM_KEY');
+  if (!res.ok) throw new Error('Open Charge Map returned ' + res.status);
+  const sites = (await res.json()).map(normalise).filter(Boolean);
+  const entries = Object.entries(cache).sort((a, b) => b[1].t - a[1].t).slice(0, 3);
+  writeCache(Object.fromEntries([...entries, [ck, { t: Date.now(), sites }]]));
+  return { sites, cached: false };
+}
+
 export function normalise(p) {
   const a = p.AddressInfo || {};
   if (a.Latitude == null) return null;

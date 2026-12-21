@@ -13,6 +13,8 @@ Fuel tab and map: nearby fuel stations from OpenStreetMap, nearest first. Live f
 
 Brand filter: Settings lists the car brands you own (Toyota by default). Dealer chargers and Tesla-only destination chargers for other brands are hidden while "Hide chargers for brands I don't own" is on. Tesla Superchargers that list a CCS2 plug stay, tagged "Tesla app".
 
+Route mode: tap "Along a route", keep Sydney NSW → Brisbane QLD or type your own, pick a corridor (1–20 km) and tap Plan route. Chargers and fuel stations within the corridor are listed in driving order, grouped every 100 km, with km from the start and km off the route. The trip card shows distance, driving time, petrol cost on hybrid, and up to three best-value stops at least 120 km apart that beat petrol. Routes come from the public OSRM server. Charger search uses Open Charge Map's polyline search, so the whole corridor is one request.
+
 Prices come from four places, in this order: your own entry for that site, official network rates, the price listed on Open Charge Map, then indicative network rates. Each row says which one it used. Check the operator's app before plugging in, and tap "Update price" to save what it shows.
 
 ## How costs are worked out
