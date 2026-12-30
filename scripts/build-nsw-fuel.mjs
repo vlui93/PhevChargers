@@ -16,21 +16,12 @@ import path from 'node:path';
 const HOST = 'https://api.onegov.nsw.gov.au';
 const GRADE = { E10: 'E10', U91: '91', P95: '95', P98: '98' };
 
-// FuelCheck reports times as Sydney local time, "dd/MM/yyyy HH:mm:ss".
-function sydneyOffsetMs(utcMs) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-AU', {
-    timeZone: 'Australia/Sydney', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-  }).formatToParts(new Date(utcMs)).map((p) => [p.type, p.value]));
-  return Date.UTC(+parts.year, parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second) - utcMs;
-}
-export function sydneyToUtc(s) {
+// FuelCheck reports times as "dd/MM/yyyy HH:mm:ss" in UTC with no zone marker. Checked against live
+// data on 30 Dec 2026: the newest stamp was 3 min before the fetch, and updates peak in Sydney daytime.
+export function fuelCheckToIso(s) {
   const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(String(s || ''));
   if (!m) { const d = new Date(s); return isNaN(d) ? null : d.toISOString(); }
-  const local = Date.UTC(+m[3], m[2] - 1, +m[1], +m[4], +m[5], +(m[6] || 0));
-  let utc = local - sydneyOffsetMs(local);
-  utc = local - sydneyOffsetMs(utc); // second pass settles daylight-saving edges
-  return new Date(utc).toISOString();
+  return new Date(Date.UTC(+m[3], m[2] - 1, +m[1], +m[4], +m[5], +(m[6] || 0))).toISOString();
 }
 
 export function buildNswDataset({ stations = [], prices = [] }, now = new Date()) {
@@ -49,7 +40,7 @@ export function buildNswDataset({ stations = [], prices = [] }, now = new Date()
     const g = GRADE[String(p.fueltype || '').toUpperCase()];
     const c = +p.price;
     if (!st || !g || !c || c <= 0 || c >= 999) continue;
-    const at = sydneyToUtc(p.lastupdated) || now.toISOString();
+    const at = fuelCheckToIso(p.lastupdated) || now.toISOString();
     const prev = st.p[g];
     if (!prev || at > prev[1]) st.p[g] = [Math.round(c * 10) / 1000, at]; // cents/L -> $/L
   }

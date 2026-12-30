@@ -185,16 +185,16 @@ test('trip plan: battery tracking, stop choice, totals', async () => {
 });
 
 test('NSW FuelCheck dataset builder', async () => {
-  const { buildNswDataset, sydneyToUtc } = await import('../scripts/build-nsw-fuel.mjs');
+  const { buildNswDataset, fuelCheckToIso } = await import('../scripts/build-nsw-fuel.mjs');
   const { readFileSync } = await import('node:fs');
   const raw = JSON.parse(readFileSync(new URL('./nsw/prices.json', import.meta.url)));
   const d = buildNswDataset(raw, new Date('2026-12-21T00:00:00Z'));
-  assert.equal(sydneyToUtc('21/12/2026 09:15:00'), '2026-12-20T22:15:00.000Z'); // AEDT, UTC+11
-  assert.equal(sydneyToUtc('21/06/2026 09:15:00'), '2026-06-20T23:15:00.000Z'); // AEST, UTC+10
-  assert.equal(sydneyToUtc('2026-12-21T01:00:00Z'), '2026-12-21T01:00:00.000Z');
+  assert.equal(fuelCheckToIso('21/12/2026 09:15:00'), '2026-12-21T09:15:00.000Z'); // stamps are UTC
+  assert.equal(fuelCheckToIso('21/06/2026 09:15:00'), '2026-06-21T09:15:00.000Z'); // no daylight-saving shift
+  assert.equal(fuelCheckToIso('2026-12-21T01:00:00Z'), '2026-12-21T01:00:00.000Z');
   assert.deepEqual(d.stations.map((s) => s.id).sort(), ['n7001', 'n7002', 'n7003', 'n7004', 'n7005']); // bad coords, diesel-only and unknown code dropped
   const a = d.stations.find((s) => s.id === 'n7001');
-  assert.deepEqual(a.p['95'], [2.059, '2026-12-20T22:15:00.000Z']); // newest price wins, cents -> $
+  assert.deepEqual(a.p['95'], [2.059, '2026-12-21T09:15:00.000Z']); // newest price wins, cents -> $
   assert.equal(a.p['91'][0], 1.899);
   assert.equal(a.p.E10[0], 1.859);
   assert.equal(d.stations.find((s) => s.id === 'n7005').st, 'TAS');
