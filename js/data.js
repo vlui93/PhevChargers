@@ -32,7 +32,36 @@ export const VEHICLES = {
 // what the operator's own app shows.
 export const CHECKED = 'Dec 2026';
 
+// Typical rates taken from Open Charge Map listings verified Jul 2025 to Dec 2026 (median of n).
+const OCM_SRC = { confidence: 'indicative', checked: 'listings from Jul 2025 to Dec 2026', source: 'https://github.com/openchargemap/ocm-export' };
+
 export const TARIFFS = [
+  {
+    id: 'evx', name: 'EVX', match: /\bevx\b/i, ...OCM_SRC,
+    note: 'App rate by day, from 7 listings. Often 39c off-peak, 60c if you tap a card',
+    ac: { perKwh: 0.50 },
+  },
+  {
+    id: 'exploren', name: 'Exploren', match: /exploren/i, ...OCM_SRC,
+    note: 'Site owners set the price, and few list one, so this is a rough guide',
+    ac: { perKwh: 0.28 }, dc: [{ maxKw: 9999, perKwh: 0.58 }],
+  },
+  {
+    id: 'bp', name: 'bp pulse', match: /bp ?pulse/i, ...OCM_SRC,
+    ac: { perKwh: 0.55 }, dc: [{ maxKw: 9999, perKwh: 0.55 }],
+  },
+  {
+    id: 'waev', name: 'WA EV Network', match: /wa ev network|horizon power/i, ...OCM_SRC,
+    ac: { perKwh: 0.35 }, dc: [{ maxKw: 9999, perKwh: 0.60 }],
+  },
+  {
+    id: 'tas', name: 'Electric Highway Tasmania', match: /electric highway tas/i, ...OCM_SRC,
+    ac: { perKwh: 0.25, perMin: 0.25 }, dc: [{ maxKw: 9999, perKwh: 0.25, perMin: 0.25 }],
+  },
+  {
+    id: 'wevolt', name: 'WeVolt', match: /wevolt/i, ...OCM_SRC,
+    ac: { perKwh: 0.35, sessionFee: 1.21 }, dc: [{ maxKw: 75, perKwh: 0.50 }, { maxKw: 9999, perKwh: 0.60 }],
+  },
   {
     id: 'qesh', name: 'QLD Electric Super Highway (Yurika)',
     match: /yurika|super ?highway|qesh|energy queensland|queensland (government|department)/i,
@@ -46,6 +75,7 @@ export const TARIFFS = [
     match: /evie/i,
     confidence: 'indicative',
     source: 'https://evselect.com.au/articles/public-ev-charging-cost-australia-2026',
+    ac: { perKwh: 0.60 },
     dc: [{ maxKw: 75, perKwh: 0.58 }, { maxKw: 9999, perKwh: 0.73 }],
   },
   {
@@ -60,6 +90,7 @@ export const TARIFFS = [
     match: /nrma/i,
     confidence: 'indicative',
     source: 'https://evselect.com.au/articles/public-ev-charging-cost-australia-2026',
+    ac: { perKwh: 0.60 },
     dc: [{ maxKw: 9999, perKwh: 0.69 }],
   },
   {
@@ -67,6 +98,7 @@ export const TARIFFS = [
     match: /ampol|ampcharge/i,
     confidence: 'indicative',
     source: 'https://solarcalculatorhq.com/en-au/calculators/ev-charging-cost-calculator/',
+    ac: { perKwh: 0.72 },
     dc: [{ maxKw: 9999, perKwh: 0.72 }],
   },
   {
@@ -74,15 +106,17 @@ export const TARIFFS = [
     match: /jolt/i,
     confidence: 'indicative',
     source: 'https://evibe.au/guide-ev-charging-cost-australia',
-    note: 'First 7 kWh free each day. Rate after that varies by site.',
-    dc: [{ maxKw: 9999, perKwh: null, freeKwh: 7 }],
+    note: 'First 7 kWh free each day. The rate after that varies by site, 40c to 49c on listings',
+    dc: [{ maxKw: 9999, perKwh: 0.46, freeKwh: 7 }],
   },
   {
     id: 'chargefox', name: 'Chargefox',
     match: /chargefox/i,
     confidence: 'indicative', membership: 'chargefox',
     source: 'https://www.gridly.com.au/blog/ev-charging-networks-australia/',
-    dc: [{ maxKw: 9999, perKwh: 0.59, memberDiscount: 0.15 }],
+    note: 'Site owners set the price, so check the app',
+    ac: { perKwh: 0.50, memberDiscount: 0.15 },
+    dc: [{ maxKw: 75, perKwh: 0.50, memberDiscount: 0.15 }, { maxKw: 9999, perKwh: 0.60, memberDiscount: 0.15 }],
   },
 ];
 

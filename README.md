@@ -25,7 +25,7 @@ NSW setup: sign up at api.nsw.gov.au, subscribe the app to the Fuel API product,
 
 For both, set Settings → Pages → Source to "GitHub Actions".
 
-Prices come from four places, in this order: your own entry for that site, official network rates, the price listed on Open Charge Map, then indicative network rates. Each row says which one it used. Check the operator's app before plugging in, and tap "Update price" to save what it shows.
+Prices come from four places, in this order: your own entry for that site, official network rates, the price listed on Open Charge Map, then an estimate from the network's usual rate. A "Free" listing is only shown as $0 if it was verified in the last 12 months, is public with no account or payment needed, and isn't on a paid network. Otherwise the app uses the network estimate, or shows the price as unknown, and says the free claim isn't confirmed. Paid listings over 18 months old give way to the network estimate. The rules are in `js/pricing.js`. Each row says which one it used. Check the operator's app before plugging in, and tap "Update price" to save what it shows.
 
 ## How costs are worked out
 

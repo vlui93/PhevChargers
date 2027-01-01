@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deliveredKw, evaluate, breakEven, parseUsageCost, sortRows, speedBand } from '../js/engine.js';
+import { deliveredKw, evaluate, breakEven, sortRows, speedBand } from '../js/engine.js';
 import { VEHICLES, networkTariff } from '../js/data.js';
+import { parseUsageCost, resolvePrice } from '../js/pricing.js';
 
 const v = VEHICLES.rav4phev2026;
 const plan = { from: 20, to: 80, stayMin: 0 };
@@ -71,9 +72,9 @@ test('stay limit caps energy on slow chargers', () => {
 test('usage cost parser', () => {
   assert.deepEqual(parseUsageCost('$0.55/kWh'), { perKwh: 0.55 });
   assert.deepEqual(parseUsageCost('55c per kWh'), { perKwh: 0.55 });
-  assert.deepEqual(parseUsageCost('Free'), { perKwh: 0 });
+  assert.deepEqual(parseUsageCost('Free'), { perKwh: 0, free: true });
   assert.deepEqual(parseUsageCost('$0.30 per kWh + $1 connection fee'), { perKwh: 0.3, sessionFee: 1 });
-  assert.deepEqual(parseUsageCost('AUD 0.60/kWh, idle $0.40/min'), { perKwh: 0.6, perMin: 0.4 });
+  assert.deepEqual(parseUsageCost('AUD 0.60/kWh, idle $0.40/min'), { perKwh: 0.6, idlePerMin: 0.4 });
   assert.equal(parseUsageCost('Pay at location'), null);
   assert.equal(parseUsageCost(''), null);
 });
@@ -199,4 +200,40 @@ test('NSW FuelCheck dataset builder', async () => {
   assert.equal(a.p.E10[0], 1.859);
   assert.equal(d.stations.find((s) => s.id === 'n7005').st, 'TAS');
   assert.equal(d.source, 'NSW FuelCheck');
+});
+
+test('real Open Charge Map price texts', () => {
+  const k = (t, cur = 'DC') => (parseUsageCost(t, cur) || {}).perKwh;
+  assert.equal(k('0.60c per kWh'), 0.6); // was read as 0.6 cents
+  assert.equal(k('$0.30'), 0.3);
+  assert.equal(k('0.69 AUD/kWh'), 0.69);
+  assert.equal(k('66c / 60c for members'), 0.66);
+  assert.equal(k('$20'), undefined);
+  assert.deepEqual(parseUsageCost('$0.35-$0.60c/kWh'), { perKwh: 0.6, low: 0.35 });
+  const mixed = '$0.60 per kWh for fast DC charging, $0.35 per kWh for slow AC charging.';
+  assert.equal(k(mixed, 'DC'), 0.6);
+  assert.equal(k(mixed, 'AC'), 0.35);
+  assert.deepEqual(parseUsageCost('0.62/kWh + 0.09/kWh (9:00 AM-9:00 PM)'), { perKwh: 0.71, low: 0.62 });
+  const jolt = parseUsageCost('0.00/kWh for 0.0-7.0 kWhs + 0.42/kWh after 7.0 kWhs + While parked, not charging: 5.00/hr after 15 mins');
+  assert.equal(jolt.perKwh, 0.42); assert.equal(jolt.freeKwh, 7); assert.equal(jolt.idleGraceMin, 15);
+  assert.equal(parseUsageCost('$0.43/kWh 6-8am, $0.61/kWh 8am-10pm; congestion fee up to $0.50/min').perMin, undefined);
+  assert.ok(parseUsageCost('Currently free but will be fee at some point').conditional);
+});
+
+test('a $0 price needs evidence', () => {
+  const now = Date.parse('2027-01-01');
+  const at = (o, cur = 'AC', extra = {}) => resolvePrice({ operator: 'Some Council', usageCost: 'Free', verified: '2026-10-01T00:00:00Z', ...o }, { current: cur, kw: 22 }, { now, ...extra });
+  assert.equal(at({}).tariff.perKwh, 0); // recent, public, no network: believed
+  const old = at({ verified: '2021-05-01T00:00:00Z' });
+  assert.equal(old.tariff, null); assert.equal(old.freeClaim, '2021');
+  assert.equal(at({ verified: null }).tariff, null);
+  assert.equal(at({ needsAccount: true }).tariff, null);
+  assert.equal(at({ payAtLocation: true }).tariff, null);
+  assert.equal(at({ usageCost: 'Free for guests' }).tariff, null);
+  assert.equal(at({ operator: 'EVX (AU)' }).tariff.perKwh, 0.5); // paid network: its usual rate
+  assert.equal(at({ operator: 'Chargefox' }).confidence, 'indicative');
+  assert.equal(at({ needsAccount: true }, 'AC', { override: { perKwh: 0, date: '2027-01-01' } }).tariff.perKwh, 0); // your word wins
+  const paid = { usageCost: '$0.40/kWh', operator: 'NRMA' };
+  assert.equal(at(paid, 'DC').tariff.perKwh, 0.4);
+  assert.equal(at({ ...paid, verified: '2020-01-01T00:00:00Z' }, 'DC').tariff.perKwh, 0.69); // stale listing loses to network rate
 });

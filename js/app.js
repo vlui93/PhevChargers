@@ -1,7 +1,8 @@
 import {
-  GRADES, PLUG_NAMES, BAND_NAMES, SORTS, BRAND_NAMES, speedBand, evaluate, breakEven, parseUsageCost, sortRows, brandInfo,
+  GRADES, PLUG_NAMES, BAND_NAMES, SORTS, BRAND_NAMES, speedBand, evaluate, breakEven, sortRows, brandInfo,
 } from './engine.js';
-import { VEHICLES, networkTariff } from './data.js';
+import { VEHICLES } from './data.js';
+import { resolvePrice } from './pricing.js';
 import { fetchChargers, fetchChargersAlongRoute, geocode } from './ocm.js';
 import { fetchFuelStations, fetchFuelAlongRoute } from './fuel.js';
 import { fetchRoute, thin, encodePolyline, projectOnRoute } from './route.js';
@@ -29,7 +30,7 @@ const DEFAULTS = {
   valueOfTime: 30,
   filters: {
     plugs: ['type2', 'ccs2'], current: 'both', bands: ['ac', 'dc50', 'fast', 'ultra'],
-    maxC: '', cheaperOnly: false, hideUnknown: false, hideDown: true, hideRestricted: true,
+    maxC: '', cheaperOnly: false, hideUnknown: false, hideDown: true, hideRestricted: true, hideAccount: false,
     operator: '', batteryFriendly: false, hideBrandLocked: true,
   },
   ownedBrands: ['Toyota'],
@@ -58,19 +59,12 @@ let live = null;
 
 // ---------- pricing ----------
 function priceFor(site, conn) {
-  const ov = overrides[`${site.id}:${conn.current}`];
-  if (ov) return { tariff: ov, confidence: 'user', label: 'Your price', checked: ov.date };
-  const net = networkTariff(site.operator, conn.current, conn.kw, S.memberships);
-  if (net && net.confidence === 'official') return net;
-  const parsed = parseUsageCost(site.usageCost);
-  if (parsed) return { tariff: parsed, confidence: 'parsed', label: 'Listed on Open Charge Map', checked: site.updated ? site.updated.slice(0, 10) : 'unknown date', raw: site.usageCost };
-  if (net) return net;
-  return { tariff: null, confidence: 'unknown', label: 'Price unknown' };
+  return resolvePrice(site, conn, { override: overrides[`${site.id}:${conn.current}`], memberships: S.memberships });
 }
 
 const CONF = {
   user: ['You verified', 'good'], official: ['Official rate', 'good'], parsed: ['Listed price', 'mid'],
-  indicative: ['Indicative network rate', 'mid'], unknown: ['Price unknown', 'bad'],
+  indicative: ['Estimated from network', 'mid'], old: ['Old listing', 'bad'], unknown: ['Price unknown', 'bad'],
 };
 
 // ---------- build rows ----------
@@ -106,6 +100,7 @@ function buildRows() {
   hiddenBrand = 0;
   for (const site of sites) {
     if (f.hideRestricted && site.restricted) continue;
+    if (f.hideAccount && site.needsAccount) continue;
     site._brand = brandInfo(site, S.ownedBrands);
     if (f.hideBrandLocked && site._brand && site._brand.locked) { hiddenBrand++; continue; }
     if (f.hideDown && !site.operational) continue;
@@ -140,6 +135,9 @@ function badges(site, o) {
   if (o.price.tariff && o.price.tariff.freeKwh) b.push([`First ${o.price.tariff.freeKwh} kWh free`, 'good']);
   const [cl, ct] = CONF[o.price.confidence];
   if (o.price.confidence !== 'user' && o.price.confidence !== 'official') b.push([cl, ct]);
+  if (o.price.freeClaim) b.push([o.price.freeClaim === 'undated' ? '“Free” claim not confirmed' : `Listed free in ${o.price.freeClaim}, not confirmed`, 'bad']);
+  if (site.needsAccount) b.push(['App or membership needed', 'mid']);
+  if (o.price.tariff && o.price.tariff.low != null) b.push([`From ${Math.round(o.price.tariff.low * 100)}c, varies`, 'mid']);
   if (o.price.tariff && o.price.tariff.perMin) b.push(['Per-minute pricing', 'mid']);
   if (o.idle > 0) b.push([`Idle fee ${money(o.idle)}`, 'bad']);
   if (stopIds.has(site.id)) b.push([`Planned stop ${stopIds.get(site.id)}`, 'good']);
@@ -715,7 +713,7 @@ function bind() {
     el.checked = F.bands.includes(el.value);
     el.onchange = () => { F.bands = [...document.querySelectorAll('[name=band]:checked')].map((x) => x.value); save(); renderResults(); };
   });
-  const bool = { fCheaper: 'cheaperOnly', fUnknown: 'hideUnknown', fDown: 'hideDown', fRestricted: 'hideRestricted', fBattery: 'batteryFriendly', fBrand: 'hideBrandLocked' };
+  const bool = { fCheaper: 'cheaperOnly', fUnknown: 'hideUnknown', fDown: 'hideDown', fRestricted: 'hideRestricted', fAccount: 'hideAccount', fBattery: 'batteryFriendly', fBrand: 'hideBrandLocked' };
   for (const [id, k] of Object.entries(bool)) {
     $(id).checked = F[k];
     $(id).onchange = () => { F[k] = $(id).checked; save(); renderResults(); };

@@ -103,33 +103,6 @@ export function evaluate(conn, tariff, v, plan, fuel) {
   return out;
 }
 
-// Pulls numbers out of free-text prices like "$0.55/kWh + $1 connection fee" or "Free".
-export function parseUsageCost(text) {
-  if (!text || typeof text !== 'string') return null;
-  const s = text.replace(/,/g, ' ');
-  const num = (m) => {
-    const raw = parseFloat(m[2]);
-    const dollar = /\$/.test(m[1]);
-    const cents = /c/i.test(m[3] || '');
-    if (cents) return raw / 100;
-    if (dollar) return raw;
-    return raw >= 5 ? raw / 100 : raw; // "55 per kWh" is cents, "0.55 per kWh" is dollars
-  };
-  const out = {};
-  const kwh = /(\$?\s*(?:AUD\s*)?)(\d+(?:\.\d+)?)\s*(c|cents?)?\s*(?:\/|per|a)\s*kw\s*h/i.exec(s);
-  if (kwh) out.perKwh = num(kwh);
-  const min = /(\$?\s*(?:AUD\s*)?)(\d+(?:\.\d+)?)\s*(c|cents?)?\s*(?:\/|per|a)\s*min(?:ute)?s?\b/i.exec(s);
-  if (min) out.perMin = num(min);
-  const fee =
-    /\$\s*(\d+(?:\.\d+)?)\s*(?:connection|session|plug[- ]?in|start(?:ing)?|flag ?fall)/i.exec(s) ||
-    /(?:connection|session|plug[- ]?in|start)\s*fee\D{0,6}\$?\s*(\d+(?:\.\d+)?)/i.exec(s);
-  if (fee) out.sessionFee = parseFloat(fee[1]);
-  if (out.perKwh == null && out.perMin == null && /\bfree\b/i.test(s) && !/\$\s*\d/.test(s)) {
-    out.perKwh = 0;
-  }
-  return out.perKwh != null || out.perMin != null ? out : null;
-}
-
 // Sort keys. Lower is better. Unknown prices always sort last.
 export const SORTS = {
   saving: { label: 'Biggest saving vs petrol', key: (r) => (r.saving == null ? null : -r.saving) },

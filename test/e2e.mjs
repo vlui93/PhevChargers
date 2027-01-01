@@ -8,9 +8,15 @@ import path from 'node:path';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const fixture = readFileSync(path.join(root, 'test/fixture-ocm.json'), 'utf8');
+// Genuinely free test sites are verified today; two false "Free" claims are added (paid network, and a stale note).
+const fresh = (list) => list.map((p) => (p.UsageCost === 'Free' ? { ...p, DateLastVerified: new Date().toISOString() } : p));
+const base = JSON.parse(readFileSync(path.join(root, 'test/fixture-ocm.json'), 'utf8'));
+const claim = (ID, Title, op, date, type) => ({ ...base[2], ID, UsageCost: 'Free', DateLastVerified: date, OperatorInfo: { Title: op }, UsageType: { Title: type }, AddressInfo: { ...base[2].AddressInfo, Title, Distance: 4 } });
+const fixture = JSON.stringify([...fresh(base),
+  claim(11, 'TEST EVX kerbside', 'EVX (AU)', new Date().toISOString(), 'Public - Membership Required'),
+  claim(12, 'TEST Stale free', 'Some Council', '2021-03-01T00:00:00Z', 'Public')]);
 const overpass = readFileSync(path.join(root, 'test/fixture-overpass.json'), 'utf8');
-const ocmRoute = readFileSync(path.join(root, 'test/fixture-ocm-route.json'), 'utf8');
+const ocmRoute = JSON.stringify(fresh(JSON.parse(readFileSync(path.join(root, 'test/fixture-ocm-route.json'), 'utf8'))));
 const osrm = readFileSync(path.join(root, 'test/fixture-osrm.json'), 'utf8');
 const shots = process.env.SHOTS || path.join(root, 'test/shots');
 const leafletDir = process.env.LEAFLET_DIR; // optional local copy of leaflet/dist when unpkg is unreachable
@@ -61,7 +67,17 @@ async function run(viewport, name) {
   check(!names.includes('TEST Private garage'), `${name}: restricted site hidden`);
   check(!names.includes('TEST CHAdeMO only'), `${name}: CHAdeMO-only site hidden (car can't use it)`);
   check(names[0] === 'TEST Free shopping centre', `${name}: free charger ranks first on saving (got ${names[0]})`);
-  check(names[names.length - 1] === 'TEST No price', `${name}: unknown price ranks last`);
+  check(names.slice(-2).sort().join('|') === 'TEST No price|TEST Stale free', `${name}: unknown and unconfirmed-free rank last (${names.slice(-2).join(', ')})`);
+  const rowText = (t) => page.$$eval('#list .row', (r, t) => (r.find((x) => x.textContent.includes(t)) || {}).textContent || '', t);
+  const evx = await rowText('TEST EVX kerbside');
+  check(/Estimated from network/.test(evx) && /not confirmed/.test(evx) && /App or membership needed/.test(evx), `${name}: EVX "Free" shows an estimate, not $0`);
+  check(/Listed free in 2021, not confirmed/.test(await rowText('TEST Stale free')), `${name}: stale free claim flagged`);
+  if (!(await page.isVisible('#fAccount'))) await page.click('details:has(#fAccount) > summary');
+  await page.click('label.chip:has(#fAccount)');
+  check((await rowText('TEST EVX kerbside')) === '', `${name}: account filter hides EVX`);
+  await page.click('label.chip:has(#fAccount)');
+  await page.screenshot({ path: `${shots}/${name}-pricing.png`, fullPage: true });
+  await page.click('details:has(#fAccount) > summary');
 
   check(!names.includes('TEST Hotel Tesla destination'), `${name}: Tesla-only destination charger hidden`);
   check(!names.includes('TEST Porsche Centre Brisbane'), `${name}: Porsche dealer charger hidden`);

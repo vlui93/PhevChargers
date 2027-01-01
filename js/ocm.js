@@ -2,7 +2,7 @@
 import { OCM_CONNECTION } from './engine.js';
 
 const API = 'https://api.openchargemap.io/v3/poi/';
-const CACHE_KEY = 'cw.ocmcache.v1';
+const CACHE_KEY = 'cw.ocmcache.v2';
 const CACHE_MS = 24 * 3600 * 1000;
 
 function readCache() {
@@ -80,6 +80,9 @@ export function normalise(p) {
     usageCost: p.UsageCost || '',
     usageType: (p.UsageType && p.UsageType.Title) || '',
     comments: [p.GeneralComments, a.AccessComments].filter(Boolean).join(' '),
+    needsAccount: !!(p.UsageType && (p.UsageType.IsMembershipRequired || /membership/i.test(p.UsageType.Title || ''))),
+    payAtLocation: !!(p.UsageType && (p.UsageType.IsPayAtLocation || /pay at/i.test(p.UsageType.Title || ''))),
+    verified: p.DateLastVerified || p.DateLastConfirmed || p.DateLastStatusUpdate || null,
     restricted: p.UsageType ? /restricted|notice required/i.test(p.UsageType.Title || '') : false,
     operational: status ? status.IsOperational !== false : true,
     statusTitle: status ? status.Title : 'Unknown',
