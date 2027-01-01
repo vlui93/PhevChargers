@@ -237,3 +237,30 @@ test('a $0 price needs evidence', () => {
   assert.equal(at(paid, 'DC').tariff.perKwh, 0.4);
   assert.equal(at({ ...paid, verified: '2020-01-01T00:00:00Z' }, 'DC').tariff.perKwh, 0.69); // stale listing loses to network rate
 });
+
+test('shared charger prices', async () => {
+  const { readShared, sharedFileText, unshared } = await import('../js/shared.js');
+  const { readFileSync } = await import('node:fs');
+  assert.deepEqual(readShared(JSON.parse(readFileSync(new URL('../data/charger-prices.json', import.meta.url)))).problems, []);
+  const ok = { id: 5, type: 'DC', name: 'A', centsPerKwh: 58, sessionFee: 1, checked: '2026-12-01' };
+  const r = readShared({ prices: [ok, { ...ok, id: 6, centsPerKwh: 0.58 }, { ...ok, id: 7, type: 'dc' }, { ...ok, id: 8, checked: 'today' }, { ...ok, checked: '2026-11-01', centsPerKwh: 40 }] });
+  assert.equal(r.problems.length, 3); // dollars typed as cents, wrong type, bad date
+  assert.equal(r.map['5:DC'].perKwh, 0.58); // newest check wins
+  assert.equal(readShared({}).problems.length, 1);
+
+  const now = Date.parse('2027-01-01'), site = { id: 5, operator: 'Evie', usageCost: 'Free', verified: '2026-12-01' }, conn = { current: 'DC', kw: 50 };
+  const price = (override, shared = r.map['5:DC'], t = now) => resolvePrice(site, conn, { override, shared, now: t });
+  assert.equal(price().confidence, 'shared');
+  assert.equal(price({ perKwh: 0.7, date: '2026-12-20' }).tariff.perKwh, 0.7); // my newer check
+  assert.equal(price({ perKwh: 0.7, date: '2026-10-20' }).tariff.perKwh, 0.58); // the shared newer check
+  assert.equal(price(undefined, r.map['5:DC'], Date.parse('2027-08-01')).confidence, 'sharedOld');
+
+  const mine = { '5:DC': { perKwh: 0.62, perMin: null, sessionFee: null, idlePerMin: null, idleGraceMin: null, date: '2026-12-20', name: 'A' }, '9:AC': { perKwh: 0, perMin: null, date: '2026-12-21', name: 'B' } };
+  const text = sharedFileText(r.entries, mine, r.map);
+  const back = readShared(JSON.parse(text));
+  assert.deepEqual(back.problems, []);
+  assert.equal(back.entries.length, 2);
+  assert.equal(back.map['5:DC'].perKwh, 0.62);
+  assert.equal(back.map['9:AC'].perKwh, 0);
+  assert.deepEqual(unshared(mine, back.map), []); // nothing left to add once shared
+});

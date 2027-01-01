@@ -2,8 +2,10 @@
 // Open Charge Map listings. The rule that matters most: $0 needs evidence. A wrong $0
 // puts a paid charger at the top of every list.
 import { networkTariff } from './data.js';
+import { pickChecked } from './shared.js';
 
 const FREE_MAX_MONTHS = 12; // a "Free" note older than this is not believed
+const CHECKED_MAX_MONTHS = 6; // older shared prices are still used, but marked
 const PAID_MAX_MONTHS = 18; // past this, a known network rate beats the old listing
 
 const AMT = String.raw`(?:AUD\s*)?\$?\s*(\d+(?:\.\d+)?|\.\d+)\s*(c(?:ents?)?\b)?`;
@@ -94,9 +96,16 @@ export function parseUsageCost(text, current) {
 
 const monthsOld = (iso, now) => (iso ? (now - new Date(iso)) / (30.44 * 864e5) : Infinity);
 
-// Best available price for one connector. override: the user's own price, always used first.
-export function resolvePrice(site, conn, { override, memberships, now = Date.now() } = {}) {
-  if (override) return { tariff: override, confidence: 'user', label: 'Your price', checked: override.date };
+// Best available price for one connector. override: the user's own price. shared: one from the
+// shared file. The most recently checked of the two beats every other source.
+export function resolvePrice(site, conn, { override, shared, memberships, now = Date.now() } = {}) {
+  const own = pickChecked(override, shared);
+  if (own) {
+    return {
+      tariff: own.tariff, confidence: own.mine ? 'user' : monthsOld(own.tariff.date, now) > CHECKED_MAX_MONTHS ? 'sharedOld' : 'shared',
+      label: own.mine ? 'Your price' : 'Shared price file', checked: own.tariff.date,
+    };
+  }
   const net = networkTariff(site.operator, conn.current, conn.kw, memberships);
   if (net && net.confidence === 'official') return net;
 

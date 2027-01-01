@@ -168,6 +168,15 @@
       <label class="chip"><input type="checkbox" id="sFox">Chargefox subscription</label>
     </fieldset>
     <label class="wide">Your time is worth $/hour (for the Best value sort)<input id="sVot" type="number" step="1" min="0" inputmode="numeric"></label>
+    <fieldset class="wide" id="shBox"><legend>Shared prices</legend>
+      <p class="hint" id="shInfo"></p>
+      <div id="shSteps" hidden>
+        <div class="nav"><button class="btn" type="button" id="shCopy">1. Copy updated file</button>
+          <a class="btn" id="shOpen" target="_blank" rel="noopener">2. Open it on GitHub</a></div>
+        <p class="hint" id="shDone" role="status"></p>
+        <textarea id="shText" rows="5" readonly hidden aria-label="Updated price file"></textarea>
+        <p class="hint">The file is public. It holds the charger, the price and the date you checked.</p>
+      </div></fieldset>
     <button class="btn primary wide" type="submit">Save</button>
   </form>
 </dialog>

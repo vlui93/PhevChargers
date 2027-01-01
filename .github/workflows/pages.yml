@@ -27,6 +27,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Check shared charger prices
+        run: node scripts/check-prices.mjs
       - id: pages
         uses: actions/configure-pages@v5
       - name: Fetch QLD fuel prices

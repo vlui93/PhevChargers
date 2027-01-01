@@ -3,6 +3,7 @@ import {
 } from './engine.js';
 import { VEHICLES } from './data.js';
 import { resolvePrice } from './pricing.js';
+import { loadShared, unshared, sharedFileText, SHARED_EDIT } from './shared.js';
 import { fetchChargers, fetchChargersAlongRoute, geocode } from './ocm.js';
 import { fetchFuelStations, fetchFuelAlongRoute } from './fuel.js';
 import { fetchRoute, thin, encodePolyline, projectOnRoute } from './route.js';
@@ -56,14 +57,15 @@ let fuelStations = [], fuelStatus = '';
 let hiddenBrand = 0;
 let routeInfo = null, stopIds = new Map(), tripPlan = null;
 let live = null;
+let shared = { map: {}, entries: [] };
 
 // ---------- pricing ----------
 function priceFor(site, conn) {
-  return resolvePrice(site, conn, { override: overrides[`${site.id}:${conn.current}`], memberships: S.memberships });
+  return resolvePrice(site, conn, { override: overrides[`${site.id}:${conn.current}`], shared: shared.map[`${site.id}:${conn.current}`], memberships: S.memberships });
 }
 
 const CONF = {
-  user: ['You verified', 'good'], official: ['Official rate', 'good'], parsed: ['Listed price', 'mid'],
+  user: ['You verified', 'good'], shared: ['Checked price', 'good'], sharedOld: ['Checked over 6 months ago', 'mid'], official: ['Official rate', 'good'], parsed: ['Listed price', 'mid'],
   indicative: ['Estimated from network', 'mid'], old: ['Old listing', 'bad'], unknown: ['Price unknown', 'bad'],
 };
 
@@ -455,7 +457,7 @@ function openDetail(id) {
     <p class="sub">Price used: ${esc(parts)}. Source: ${esc(o.price.label)}${o.price.checked ? ' · ' + esc(o.price.checked) : ''}${o.price.source ? ` · <a href="${esc(o.price.source)}" target="_blank" rel="noopener">where from</a>` : ''}${o.price.note ? '. ' + esc(o.price.note) : ''}</p>
     ${s.usageCost ? `<p class="sub">Listed on OCM: “${esc(s.usageCost)}”</p>` : ''}
     <h3>Update price</h3>
-    <p class="sub">Copy what the operator’s app shows. It’s saved on this device and used ahead of other sources.</p>
+    <p class="sub">Copy what the operator’s app shows. It’s saved on this device. To use it on your other devices too, go to Settings → Shared prices.</p>
     <form id="ovForm" class="ov" data-id="${s.id}">
       <label>Type<select id="ovCur"><option>DC</option><option>AC</option></select></label>
       <label>c/kWh<input id="ovKwh" type="number" step="0.1" min="0" inputmode="decimal"></label>
@@ -477,7 +479,7 @@ function openDetail(id) {
     if (perKwh == null && perMin == null) { $('ovKwh').focus(); return; }
     overrides[k] = {
       perKwh: perKwh == null ? null : perKwh / 100, perMin: perMin == null ? null : perMin / 100,
-      sessionFee: n('ovFee'), idlePerMin: n('ovIdle') == null ? null : n('ovIdle') / 100, idleGraceMin: n('ovGrace'), date: today(),
+      sessionFee: n('ovFee'), idlePerMin: n('ovIdle') == null ? null : n('ovIdle') / 100, idleGraceMin: n('ovGrace'), date: today(), name: s.name,
     };
     save(); render(); openDetail(s.id);
   };
@@ -486,10 +488,25 @@ function openDetail(id) {
 }
 
 function fillOverride(id) {
-  const ov = overrides[`${id}:${$('ovCur').value}`] || {};
+  const k = `${id}:${$('ovCur').value}`, ov = overrides[k] || shared.map[k] || {};
   const x = (v, m = 100) => (v == null ? '' : +(v * m).toFixed(2));
   $('ovKwh').value = x(ov.perKwh); $('ovMin').value = x(ov.perMin);
   $('ovFee').value = x(ov.sessionFee, 1); $('ovIdle').value = x(ov.idlePerMin); $('ovGrace').value = ov.idleGraceMin ?? '';
+}
+
+// ---------- shared charger prices ----------
+function renderShared() {
+  const n = unshared(overrides, shared.map).length, t = shared.entries.length;
+  $('shInfo').textContent = `${t} price${t === 1 ? '' : 's'} in the shared file. ${n ? `${n} on this device to add.` : 'Nothing new on this device.'}`;
+  $('shSteps').hidden = !n;
+  $('shOpen').href = SHARED_EDIT;
+}
+async function copyShared() {
+  const text = sharedFileText(shared.entries, overrides, shared.map, (id) => (sites.find((x) => x.id === id) || {}).name);
+  $('shText').value = text;
+  $('shText').hidden = false;
+  try { await navigator.clipboard.writeText(text); $('shDone').textContent = 'Copied. Now open the file, replace everything in it, and commit.'; }
+  catch { $('shText').select(); $('shDone').textContent = 'Copy the text below, then open the file and replace everything in it.'; }
 }
 
 // ---------- live fuel ----------
@@ -653,11 +670,14 @@ function openSettings() {
   $('sFox').checked = S.memberships.chargefox;
   $('sVot').value = S.valueOfTime;
   $('sBrands').innerHTML = BRAND_NAMES.map((b) => `<label class="chip"><input type="checkbox" name="ownBrand" value="${esc(b)}" ${S.ownedBrands.includes(b) ? 'checked' : ''}>${esc(b)}</label>`).join('');
+  renderShared();
+  loadShared().then((s) => { if (s) { shared = s; renderShared(); } });
   if (!$('settings').open) $('settings').showModal();
 }
 
 // ---------- wire up ----------
 function bind() {
+  $('shCopy').onclick = copyShared;
   // fuel
   for (const g of GRADES) {
     $('g' + g).checked = S.fuel.grade === g;
@@ -766,7 +786,11 @@ function bind() {
 
 bind();
 render();
-live = await loadLivePrices();
+{
+  const [l, s] = await Promise.all([loadLivePrices(), loadShared()]);
+  live = l;
+  if (s) shared = s;
+}
 renderLive();
 if (S.mode === 'route' && S.route.planned && S.ocmKey) planRoute();
 else if (S.mode === 'place' && S.lastPlace && S.ocmKey) searchPlace();

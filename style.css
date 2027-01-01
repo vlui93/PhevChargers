@@ -126,3 +126,4 @@ dialog h3{font-size:17px;margin:18px 0 6px}
 .stops{padding-left:0;list-style:none}.stops li{border-top:1px solid var(--line);padding:10px 0}
 .stops .sh{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}.stops .sd{font-size:14px;margin-top:2px}
 @media (max-width:640px){.cmp b{font-size:19px}}
+#shText{width:100%;margin-top:8px;font:12px/1.4 monospace}
